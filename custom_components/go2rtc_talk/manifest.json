@@ -1,0 +1,18 @@
+{
+  "domain": "go2rtc_talk",
+  "name": "go2rtc Talk",
+  "after_dependencies": [
+    "frontend"
+  ],
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/Blazely-Family/go2rtc-talk",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Blazely-Family/go2rtc-talk/issues",
+  "requirements": [],
+  "version": "0.3.0"
+}

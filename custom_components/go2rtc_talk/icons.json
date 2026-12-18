@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "talking": { "default": "mdi:microphone-off", "state": { "on": "mdi:microphone" } }
+    },
+    "sensor": {
+      "talking_from": { "default": "mdi:account-voice" },
+      "talk_type": { "default": "mdi:account-voice", "state": { "phrase": "mdi:message-processing" } }
+    }
+  },
+  "services": {
+    "claim": { "service": "mdi:microphone" },
+    "release": { "service": "mdi:microphone-off" }
+  }
+}

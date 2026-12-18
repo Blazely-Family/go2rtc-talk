@@ -1,0 +1,105 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "go2rtc server",
+        "description": "The go2rtc that carries sound to your camera speakers.",
+        "data": {
+          "name": "Name",
+          "server_url": "Address Home Assistant uses",
+          "browser_url": "Address dashboards use"
+        },
+        "data_description": {
+          "server_url": "For example http://192.0.2.10:1984. Home Assistant checks this to notice a screen that left mid-talk.",
+          "browser_url": "How the browsers showing your dashboards reach go2rtc, for example through a reverse proxy over HTTPS."
+        }
+      },
+      "reconfigure": {
+        "title": "go2rtc server",
+        "data": {
+          "server_url": "Address Home Assistant uses",
+          "browser_url": "Address dashboards use"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "go2rtc didn't answer at that address."
+    },
+    "abort": {
+      "already_configured": "That go2rtc is already set up.",
+      "reconfigure_successful": "Saved."
+    }
+  },
+  "config_subentries": {
+    "speaker": {
+      "title": "Speaker",
+      "initiate_flow": {
+        "user": "Add speaker",
+        "reconfigure": "Change speaker"
+      },
+      "entry_type": "Speaker",
+      "step": {
+        "user": {
+          "title": "Add a speaker",
+          "description": "A go2rtc stream whose source can play sound on the camera's speaker.",
+          "data": {
+            "name": "Name",
+            "stream": "go2rtc stream",
+            "camera": "Camera (optional)"
+          },
+          "data_description": {
+            "camera": "The speaker's device is shown under this camera's device."
+          }
+        },
+        "reconfigure": {
+          "title": "Change speaker",
+          "data": {
+            "name": "Name",
+            "stream": "go2rtc stream",
+            "camera": "Camera (optional)"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "go2rtc didn't answer.",
+        "stream_not_found": "go2rtc has no stream with that name."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "talking": { "name": "Talking" }
+    },
+    "sensor": {
+      "talking_from": { "name": "Talking from" },
+      "talk_type": {
+        "name": "Talk type",
+        "state": { "voice": "Voice", "phrase": "Phrase" }
+      }
+    }
+  },
+  "exceptions": {
+    "busy": { "message": "Speaker busy: {holder} is using the {speaker} speaker." }
+  },
+  "services": {
+    "claim": {
+      "name": "Claim speaker",
+      "description": "Takes a speaker for one screen. Refused with \"busy\" while someone else has it.",
+      "fields": {
+        "client_id": { "name": "Client ID", "description": "Identifies the screen taking the speaker; the same ID gives it back." },
+        "from": { "name": "From", "description": "The name other screens show while this one has the speaker." },
+        "kind": { "name": "Kind", "description": "voice (live talk) or phrase (a spoken phrase)." }
+      }
+    },
+    "release": {
+      "name": "Release speaker",
+      "description": "Gives a speaker back. Ignored unless the same client claimed it.",
+      "fields": {
+        "client_id": { "name": "Client ID", "description": "The ID used to claim it." }
+      }
+    }
+  }
+}

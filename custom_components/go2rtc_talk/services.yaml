@@ -1,0 +1,31 @@
+claim:
+  target:
+    entity:
+      integration: go2rtc_talk
+      domain: binary_sensor
+  fields:
+    client_id:
+      required: true
+      selector:
+        text:
+    from:
+      required: true
+      selector:
+        text:
+    kind:
+      default: voice
+      selector:
+        select:
+          options:
+            - voice
+            - phrase
+release:
+  target:
+    entity:
+      integration: go2rtc_talk
+      domain: binary_sensor
+  fields:
+    client_id:
+      required: true
+      selector:
+        text:

@@ -1,9 +1,14 @@
-# go2rtc Talk Card
+# go2rtc Talk
 
-Two Home Assistant dashboard cards for talking to a camera's speaker through [go2rtc](https://github.com/AlexxIT/go2rtc):
+Talk to your cameras' speakers from Home Assistant dashboards, through [go2rtc](https://github.com/AlexxIT/go2rtc), and let every screen know who is talking.
 
-- **Talk** (`custom:go2rtc-talk-card`): a live call with the camera. Tap to start and tap to stop. Your microphone goes to the camera's speaker, and the camera's sound comes back on the same line and plays on *this screen only*, for as long as the call lasts. It can also be set to hold-to-talk (walkie-talkie).
-- **Phrase** (`custom:go2rtc-phrase-card`): a quick-reply tile. A tap speaks a text-to-speech phrase through the same speaker, then optionally runs an action (for example, opening a gate after "Come in").
+One install gives you:
+
+- **Talk card** (`custom:go2rtc-talk-card`): a live call with the camera. Tap to start and tap to stop. Your microphone goes to the camera's speaker, and the camera's sound comes back on the same line and plays on *this screen only*, for as long as the call lasts. It can also be set to hold-to-talk (walkie-talkie).
+- **Phrase card** (`custom:go2rtc-phrase-card`): a quick-reply tile. A tap speaks a text-to-speech phrase through the same speaker, then optionally runs an action (for example, opening a gate after "Come in").
+- **The go2rtc Talk integration**: each camera speaker becomes a device that knows who is using it. Only one screen can use a speaker at a time, and every other screen shows who it is ("Kitchen is talking", "Office is sending a phrase") and greys out until it is free.
+
+The integration serves both cards to your dashboards itself, so there is no dashboard resource to add, and the cards always match the integration's version.
 
 Both cards look like Home Assistant tile cards. Pictures stay with whatever camera card you already use, so adding a Talk button never replaces or reloads your camera view. Because a call brings its own sound, that camera card can stay muted: a screen that merely shows the camera is silent, and only the screen in a call plays what the camera hears.
 
@@ -21,13 +26,6 @@ Both cards look like Home Assistant tile cards. Pictures stay with whatever came
 - The microphone is only switched on while you are talking, and it is switched off the moment you stop.
 - A phrase is fetched from Home Assistant's text-to-speech (as a media source, so any signed-in user can use it). It is played into the same kind of line, so a phrase and a live talk never fight over the speaker.
 
-### Knowing who has the speaker
-
-Only one person can use a camera's speaker at a time. Every Talk and Phrase tile for that speaker, on every screen, shows who has it and greys out until it is free again ("Kitchen is talking", "Office is sending a phrase").
-
-- **With the go2rtc Talk integration** (recommended): Home Assistant decides who gets the speaker. A second claim is refused, so two screens can't both start talking. Every screen sees the holder's name. The integration also notices when a screen disappears mid-talk and frees the speaker by itself. Its entities can drive automations, such as sending other screens back to their home view when someone starts talking.
-- **Without it**: the card asks go2rtc every few seconds whether someone is already sending sound. Busy still works, but nobody's name is known.
-
 ## Requirements
 
 - go2rtc with a stream whose source supports two-way audio (a backchannel). For a call, the stream also needs the camera's audio. The card never asks for video, so go2rtc only pulls the audio while someone is talking.
@@ -36,21 +34,53 @@ Only one person can use a camera's speaker at a time. Every Talk and Phrase tile
 
 ## Install
 
-1. In Home Assistant, add this repository as a custom **Dashboard** repository, then download it.
-2. The resource `/hacsfiles/go2rtc-talk-card/go2rtc-talk-card.js` is added for you. If it isn't, add it as a JavaScript module.
+1. Add this repository to Home Assistant's Marketplace as a custom **Integration** repository and download it.
+2. Restart Home Assistant, then reload your dashboards once so they pick up the cards.
+3. **Settings → Devices & services → Add integration → go2rtc Talk.** Enter:
+   - **Address Home Assistant uses**: how Home Assistant reaches go2rtc, for example `http://192.0.2.10:1984`.
+   - **Address dashboards use**: how the browsers showing your dashboards reach go2rtc. This is often an HTTPS address through a reverse proxy, because browsers only allow the microphone on secure pages.
+4. On the new entry, **Add speaker** for each camera speaker: a name, the go2rtc stream, and optionally the camera.
+5. Add Talk and Phrase cards, picking the speaker in their editors.
+
+## Speakers in Home Assistant
+
+Each **speaker** (a go2rtc stream whose source can play sound on a camera's speaker) becomes a device with three entities:
+
+| entity | example | state |
+|---|---|---|
+| Talking | `binary_sensor.front_door_speaker_talking` | on while someone has the speaker |
+| Talking from | `sensor.front_door_speaker_talking_from` | the name of the screen or person who has it |
+| Talk type | `sensor.front_door_speaker_talk_type` | `voice` (live talk) or `phrase` (a spoken phrase) |
+
+If you pick the speaker's camera when adding it, the speaker's device is shown under the camera's device.
+
+These are ordinary entities, so automations can use them. For example: when someone starts talking, send the other wall panels back to their home view, or pause announcements to that speaker.
+
+### Actions
+
+The cards call these; you normally don't need to.
+
+- `go2rtc_talk.claim` (target: a speaker's Talking entity; `client_id`, `from`, `kind`): takes the speaker. It is refused with a "Speaker busy" error while another client holds it.
+- `go2rtc_talk.release` (same target; `client_id`): gives it back. Only the client that claimed it can release it.
+
+Any signed-in user can call them, so wall panels with their own non-admin logins work.
+
+### A screen that disappears mid-talk
+
+While a speaker is held, Home Assistant asks go2rtc every two seconds whether a talker is still connected to that stream. If the holder has gone (page closed, power lost, network dropped) for longer than the time it takes to connect, the speaker is freed. No turn lasts longer than 30 minutes. If go2rtc itself can't be reached, nothing is freed early.
 
 ## Configure
 
 Both cards have a visual editor. In YAML:
 
 ```yaml
-# With the go2rtc Talk integration
+# A speaker set up in go2rtc Talk
 type: custom:go2rtc-talk-card
 entity: binary_sensor.front_door_speaker_talking
 ```
 
 ```yaml
-# Straight to go2rtc, no integration
+# Straight to go2rtc, no speaker set up
 type: custom:go2rtc-talk-card
 url: https://go2rtc.example.lan:1984
 stream: front_door_talk
@@ -94,9 +124,43 @@ after_action:
 
 In two-way mode, the camera's sound plays from the same device whose microphone is open. The card asks the browser for echo cancelling, which usually handles the screen's side. Whether the *camera* cancels its own speaker in its own microphone depends on the camera. If people hear themselves back, switch that card to `press: hold`.
 
+Cards set up with `url` and `stream` instead of `entity` still work without any speaker set up: they ask go2rtc every few seconds whether someone is already sending sound, so busy still shows, but nobody's name is known.
+
 ## How the code is laid out
 
-Every file does one job and starts with a comment saying what it takes in and what it gives back. The two card files only wire nodes together.
+Every file does one job and starts with a comment saying what it takes in and what it gives back.
+
+### The integration (`custom_components/go2rtc_talk/`)
+
+`__init__.py` only wires the parts together.
+
+| file | job |
+|---|---|
+| `__init__.py` | wiring: one go2rtc server per entry, one speaker per subentry, actions and websocket registered once |
+| `config_flow.py` | set-up screens: the server (with reconfigure), and adding or changing a speaker |
+| `speaker.py` | one speaker at run time: its settings, who holds it, and its watchdog |
+| `speaker_turn.py` | who holds a speaker: claim, release, refuse when busy. Pure state, no Home Assistant calls |
+| `watchdog.py` | while a speaker is held, frees it once go2rtc shows the holder has gone |
+| `go2rtc_talkers.py` | asks go2rtc how many talkers (audio-only connections) a stream has |
+| `entity.py` | the base for speaker entities: the device (under its camera) and updating on every change |
+| `binary_sensor.py` | Talking, which is also where the claim and release actions land |
+| `sensor.py` | Talking from, and Talk type |
+| `services.py` | the claim and release actions |
+| `websocket.py` | `go2rtc_talk/speaker`, which tells a card the go2rtc address and stream |
+| `frontend.py` | serves the cards (`frontend/go2rtc-talk-card.js`, built from `cards/`) to every dashboard, tagged with the integration's version |
+| `models.py`, `const.py` | run-time data shape; names and timings |
+
+```
+card ── go2rtc_talk.claim ──▶ binary_sensor.async_claim ──▶ speaker.claim ──▶ SpeakerTurn
+                                                                              │ (on change)
+                                 entities update ◀────────────────────────────┤
+                                 watchdog starts/stops ◀──────────────────────┘
+                                     └─ every 2 s: go2rtc_talkers ── gone? ──▶ SpeakerTurn.clear()
+```
+
+### The cards (`cards/`)
+
+The two card files only wire nodes together.
 
 ```
 src/go2rtc-talk-card.js      entry: registers both cards
@@ -128,10 +192,17 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 ## Develop
 
 ```
+pip install pytest-homeassistant-custom-component ruff
+ruff check .
+pytest -q          # the integration, and that the shipped card build matches its version
+
+cd cards
 npm install
-npm test        # config, views, speaker state, sessions and the line, against fakes
-npm run build   # bundles src/ into dist/go2rtc-talk-card.js
+npm test           # config, views, speaker state, sessions and the line, against fakes
+npm run build      # bundles cards/src/ into custom_components/go2rtc_talk/frontend/
 ```
+
+Bump the version in `custom_components/go2rtc_talk/manifest.json`, `cards/package.json` and `cards/src/go2rtc-talk-card.js` together, then rebuild.
 
 ## Licence
 
