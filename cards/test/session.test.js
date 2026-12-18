@@ -184,3 +184,15 @@ test("voice with a call line: the camera's sound plays while live and stops at t
   await session.end();
   assert.deepEqual(log, ["playing GATE SOUND", "sound off", "mic off"]);
 });
+
+test("open-mic: noise suppression is asked for unless the card turns it off; echo cancelling always", async () => {
+  const { micConstraints, openMic } = await import("../src/nodes/audio/open-mic.js");
+  assert.equal(micConstraints().audio.noiseSuppression.ideal, true);
+  assert.equal(micConstraints({ noiseSuppression: false }).audio.noiseSuppression.ideal, false);
+  assert.equal(micConstraints({ noiseSuppression: false }).audio.echoCancellation.ideal, true);
+  let asked;
+  const fakeDevices = { getUserMedia: async (c) => { asked = c; return { getAudioTracks: () => ["T"], getTracks: () => [] }; } };
+  const mic = await openMic({ noiseSuppression: false }, fakeDevices);
+  assert.equal(mic.track, "T");
+  assert.equal(asked.audio.noiseSuppression.ideal, false);
+});

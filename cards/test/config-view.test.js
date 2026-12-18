@@ -16,6 +16,8 @@ test("talk config needs a speaker, and defaults to tap with a 5 minute limit", (
   assert.equal(c.press, "tap");
   assert.equal(c.maxMs, 300000);
   assert.equal(c.listen, true);
+  assert.equal(c.noiseSuppression, true);
+  assert.equal(readTalkConfig({ entity: "binary_sensor.d", noise_suppression: false }).noiseSuppression, false);
   assert.equal(readTalkConfig({ entity: "binary_sensor.d", listen: false }).listen, false);
   assert.equal(readTalkConfig({ url: "https://g", stream: "s", press: "hold", max_seconds: 0 }).maxMs, 0);
 });

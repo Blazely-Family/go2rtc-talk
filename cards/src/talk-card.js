@@ -24,7 +24,7 @@ export class Go2rtcTalkCard extends SpeakerTileCard {
   createSession() {
     return createVoiceSession({
       startTurn: () => this.startTurn("voice", { listen: this.config.listen }),
-      openMic: () => openMic(),
+      openMic: () => openMic({ noiseSuppression: this.config.noiseSuppression }),
       listen: (stream) => playIncoming(this.shadowRoot, stream),
       maxMs: this.config.maxMs,
       onChange: (snapshot) => { this._tick(snapshot.state === "live"); this.sessionChanged(); },

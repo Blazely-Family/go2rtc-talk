@@ -106,6 +106,7 @@ after_action:
 | `from` | both | the signed-in user's name | the name other screens see while this one has the speaker |
 | `press` | Talk | `tap` | `tap`: tap to start, tap to stop (two-way). `hold`: talk while held |
 | `listen` | Talk | `true` | bring the camera's sound back and play it here while talking; set `false` if another card on the page already plays it |
+| `noise_suppression` | Talk | `true` | ask the browser to clean background noise out of the mic; turn off if voices come out robotic (some tablets suppress too hard). Echo cancelling stays on either way |
 | `max_seconds` | Talk | `300` | a talk ends by itself after this long; `0` = never |
 | `message`, `tts_engine` | Phrase | | the words, and the text-to-speech entity that says them |
 | `language`, `tts_options` | Phrase | | passed to the TTS engine |

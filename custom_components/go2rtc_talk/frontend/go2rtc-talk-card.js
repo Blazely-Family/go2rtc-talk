@@ -564,12 +564,13 @@ function readTalkConfig(raw) {
     color: raw.color || null,
     press,
     listen: raw.listen !== false,
+    noiseSuppression: raw.noise_suppression !== false,
     maxMs: Math.max(0, maxSeconds) * 1e3
   };
 }
 
 // src/nodes/config/editor-schemas.js
-var DOOR_FIELDS = [
+var SPEAKER_FIELDS = [
   { name: "entity", selector: { entity: { filter: { integration: "go2rtc_talk", domain: "binary_sensor" } } } },
   {
     name: "",
@@ -595,6 +596,7 @@ var LABELS = {
   color: "Colour",
   press: "How to talk",
   listen: "Hear the camera while talking (on this screen only)",
+  noise_suppression: "Clean background noise from the microphone (turn off if voices sound robotic)",
   max_seconds: "Stop by itself after (seconds, 0 = never)",
   message: "Words to speak",
   tts_engine: "Text-to-speech",
@@ -605,7 +607,7 @@ var LABELS = {
 var computeLabel = (field) => LABELS[field.name] || field.name;
 var TALK_FORM = {
   schema: [
-    ...DOOR_FIELDS,
+    ...SPEAKER_FIELDS,
     ...LOOK_FIELDS,
     {
       name: "press",
@@ -620,13 +622,14 @@ var TALK_FORM = {
       }
     },
     { name: "listen", default: true, selector: { boolean: {} } },
+    { name: "noise_suppression", default: true, selector: { boolean: {} } },
     { name: "max_seconds", selector: { number: { min: 0, max: 3600, step: 10, mode: "box" } } }
   ],
   computeLabel
 };
 var PHRASE_FORM = {
   schema: [
-    ...DOOR_FIELDS,
+    ...SPEAKER_FIELDS,
     { name: "message", required: true, selector: { text: { multiline: true } } },
     { name: "tts_engine", required: true, selector: { entity: { filter: { domain: "tts" } } } },
     { name: "language", selector: { text: {} } },
@@ -715,20 +718,22 @@ function createVoiceSession({ startTurn, openMic: openMic2, listen, maxMs, onCha
 }
 
 // src/nodes/audio/open-mic.js
-var CONSTRAINTS = {
-  audio: {
-    echoCancellation: { ideal: true },
-    noiseSuppression: { ideal: true },
-    autoGainControl: { ideal: true },
-    channelCount: { ideal: 1 }
-  },
-  video: false
-};
-async function openMic(mediaDevices = globalThis.navigator?.mediaDevices) {
+function micConstraints({ noiseSuppression = true } = {}) {
+  return {
+    audio: {
+      echoCancellation: { ideal: true },
+      noiseSuppression: { ideal: noiseSuppression },
+      autoGainControl: { ideal: true },
+      channelCount: { ideal: 1 }
+    },
+    video: false
+  };
+}
+async function openMic(options = {}, mediaDevices = globalThis.navigator?.mediaDevices) {
   if (!mediaDevices?.getUserMedia) throw new Error("no mic");
   let stream;
   try {
-    stream = await mediaDevices.getUserMedia(CONSTRAINTS);
+    stream = await mediaDevices.getUserMedia(micConstraints(options));
   } catch (err) {
     throw new Error(err?.name === "NotAllowedError" ? "mic blocked" : "no mic");
   }
@@ -823,7 +828,7 @@ var Go2rtcTalkCard = class extends SpeakerTileCard {
   createSession() {
     return createVoiceSession({
       startTurn: () => this.startTurn("voice", { listen: this.config.listen }),
-      openMic: () => openMic(),
+      openMic: () => openMic({ noiseSuppression: this.config.noiseSuppression }),
       listen: (stream) => playIncoming(this.shadowRoot, stream),
       maxMs: this.config.maxMs,
       onChange: (snapshot) => {
