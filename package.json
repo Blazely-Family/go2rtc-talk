@@ -1,0 +1,15 @@
+{
+  "name": "go2rtc-talk-card",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Home Assistant dashboard cards: talk, or speak a TTS phrase, to a camera's speaker through go2rtc",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/go2rtc-talk-card.js --bundle --format=esm --outfile=dist/go2rtc-talk-card.js",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  }
+}
