@@ -146,3 +146,41 @@ test("talk-line: send-only audio, ready on connect, closed on failure", async ()
   assert.equal(line.isOpen(), false);
   assert.equal(closedReason, "connection failed");
 });
+
+test("talk-line with listen: a receive line first, then the send line; incoming sound collected", async () => {
+  const added = [];
+  class FakePC extends EventTarget {
+    constructor() { super(); this.connectionState = "new"; }
+    addTransceiver(kind, init) { added.push(init.direction); return { sender: { replaceTrack: async () => {} } }; }
+    close() {}
+  }
+  class FakeStream { constructor() { this.tracks = []; } addTrack(t) { this.tracks.push(t); } }
+  let pc;
+  const line = openTalkLine({ wsUrl: "wss://x", listen: true }, {
+    RTCPeerConnection: class extends FakePC { constructor(...a) { super(...a); pc = this; } },
+    MediaStream: FakeStream,
+    signal: () => ({ close() {} }),
+  });
+  assert.deepEqual(added, ["recvonly", "sendonly"]);
+  const event = new Event("track");
+  event.track = "GATE";
+  pc.dispatchEvent(event);
+  assert.deepEqual(line.incoming.tracks, ["GATE"]);
+  line.close();
+});
+
+test("voice with a call line: the camera's sound plays while live and stops at the end", async () => {
+  const log = [];
+  const line = { ...fakeLine(), incoming: "GATE SOUND" };
+  line.ready = Promise.resolve();
+  const session = createVoiceSession({
+    startTurn: () => takeTurn({ claim: async () => {}, release: async () => {}, openLine: () => line }),
+    openMic: async () => ({ track: "MIC", stop: () => log.push("mic off") }),
+    listen: (stream) => { log.push(`playing ${stream}`); return () => log.push("sound off"); },
+    maxMs: 0,
+    onChange: () => {},
+  });
+  await session.begin();
+  await session.end();
+  assert.deepEqual(log, ["playing GATE SOUND", "sound off", "mic off"]);
+});

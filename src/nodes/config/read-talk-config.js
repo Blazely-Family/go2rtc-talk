@@ -1,9 +1,11 @@
 /**
  * read-talk-config: reads the Talk card's settings and fills in defaults.
  * In:  raw card config
- * Out: { ...door settings (read-door-config), name, icon, color, press: "tap" | "hold", maxMs }
+ * Out: { ...door settings (read-door-config), name, icon, color, press: "tap" | "hold", listen, maxMs }
  *   press "tap": tap to start talking, tap again to stop (two-way: you keep hearing the camera).
  *   press "hold": talk only while the button is held down (walkie-talkie).
+ *   listen: bring the camera's sound back and play it on this screen while talking (a call).
+ *           Default true; set false when another card on the page already plays the camera's sound.
  *   max_seconds: a talk ends by itself after this long (0 = never). Default 300.
  */
 import { readDoorConfig } from "./read-door-config.js";
@@ -19,6 +21,7 @@ export function readTalkConfig(raw) {
     icon: raw.icon || "mdi:microphone",
     color: raw.color || null,
     press,
+    listen: raw.listen !== false,
     maxMs: Math.max(0, maxSeconds) * 1000,
   };
 }

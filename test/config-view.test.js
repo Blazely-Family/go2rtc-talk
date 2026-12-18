@@ -15,6 +15,8 @@ test("talk config needs a door, and defaults to tap with a 5 minute limit", () =
   const c = readTalkConfig({ entity: "binary_sensor.door_talking" });
   assert.equal(c.press, "tap");
   assert.equal(c.maxMs, 300000);
+  assert.equal(c.listen, true);
+  assert.equal(readTalkConfig({ entity: "binary_sensor.d", listen: false }).listen, false);
   assert.equal(readTalkConfig({ url: "https://g", stream: "s", press: "hold", max_seconds: 0 }).maxMs, 0);
 });
 

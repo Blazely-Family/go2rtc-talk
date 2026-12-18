@@ -160,9 +160,14 @@ function signalGo2rtc(pc, wsUrl, onError) {
 
 // src/nodes/line/talk-line.js
 var DEFAULT_TIMEOUT_MS = 1e4;
-function openTalkLine({ wsUrl, iceServers = [], connectTimeoutMs = DEFAULT_TIMEOUT_MS }, deps = {}) {
-  const { RTCPeerConnection: PC = globalThis.RTCPeerConnection, signal = signalGo2rtc } = deps;
+function openTalkLine({ wsUrl, iceServers = [], connectTimeoutMs = DEFAULT_TIMEOUT_MS, listen = false }, deps = {}) {
+  const { RTCPeerConnection: PC = globalThis.RTCPeerConnection, MediaStream: Stream = globalThis.MediaStream, signal = signalGo2rtc } = deps;
   const pc = new PC({ iceServers });
+  const incoming = listen ? new Stream() : null;
+  if (listen) {
+    pc.addTransceiver("audio", { direction: "recvonly" });
+    pc.addEventListener("track", (e) => incoming.addTrack(e.track));
+  }
   const transceiver = pc.addTransceiver("audio", { direction: "sendonly" });
   const closedListeners = /* @__PURE__ */ new Set();
   let open = true;
@@ -202,6 +207,7 @@ function openTalkLine({ wsUrl, iceServers = [], connectTimeoutMs = DEFAULT_TIMEO
   return {
     ready,
     setTrack: (track) => transceiver.sender.replaceTrack(track || null),
+    incoming,
     isOpen: () => open,
     close: () => shut("closed"),
     onClosed(fn) {
@@ -425,14 +431,15 @@ var DoorTileCard = class extends HTMLElement {
     this.stopUsingSpeaker();
   }
   // ---- for subclasses --------------------------------------------------------------------
-  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js). */
-  startTurn(kind) {
+  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js).
+   *  listen: also bring the camera's sound back on the same line (a call). */
+  startTurn(kind, { listen = false } = {}) {
     const door = this._door;
     const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
     return takeTurn({
       claim: () => claimTurn(this._hass, door, who),
       release: () => releaseTurn(this._hass, door, who),
-      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers })
+      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers, listen })
     });
   }
   /** Ends whatever this card is doing with the speaker; the card stays ready for the next press. */
@@ -556,6 +563,7 @@ function readTalkConfig(raw) {
     icon: raw.icon || "mdi:microphone",
     color: raw.color || null,
     press,
+    listen: raw.listen !== false,
     maxMs: Math.max(0, maxSeconds) * 1e3
   };
 }
@@ -586,6 +594,7 @@ var LABELS = {
   icon: "Icon",
   color: "Colour",
   press: "How to talk",
+  listen: "Hear the camera while talking (on this screen only)",
   max_seconds: "Stop by itself after (seconds, 0 = never)",
   message: "Words to speak",
   tts_engine: "Text-to-speech",
@@ -610,6 +619,7 @@ var TALK_FORM = {
         }
       }
     },
+    { name: "listen", default: true, selector: { boolean: {} } },
     { name: "max_seconds", selector: { number: { min: 0, max: 3600, step: 10, mode: "box" } } }
   ],
   computeLabel
@@ -651,7 +661,7 @@ function createSessionState(onChange, errorShowMs = ERROR_SHOW_MS) {
 }
 
 // src/nodes/session/voice-session.js
-function createVoiceSession({ startTurn, openMic: openMic2, maxMs, onChange }) {
+function createVoiceSession({ startTurn, openMic: openMic2, listen, maxMs, onChange }) {
   const status = createSessionState(onChange);
   let attempt = 0;
   let current = null;
@@ -670,9 +680,11 @@ function createVoiceSession({ startTurn, openMic: openMic2, maxMs, onChange }) {
       return;
     }
     await turn.line.setTrack(mic.track);
+    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming) : () => {
+    };
     const unwatch = turn.line.onClosed(() => finish("lost"));
     const maxTimer = maxMs > 0 ? setTimeout(() => finish(), maxMs) : null;
-    current = { turn, mic, maxTimer, unwatch };
+    current = { turn, mic, maxTimer, unwatch, stopListening };
     status.set("live", { startedAt: Date.now() });
   }
   async function finish(reason) {
@@ -682,6 +694,7 @@ function createVoiceSession({ startTurn, openMic: openMic2, maxMs, onChange }) {
     if (ending) {
       clearTimeout(ending.maxTimer);
       ending.unwatch();
+      ending.stopListening();
       ending.mic.stop();
       await ending.turn.end();
     }
@@ -721,6 +734,21 @@ async function openMic(mediaDevices = globalThis.navigator?.mediaDevices) {
   }
   const [track] = stream.getAudioTracks();
   return { track, stop: () => stream.getTracks().forEach((t) => t.stop()) };
+}
+
+// src/nodes/audio/play-incoming.js
+function playIncoming(host, stream) {
+  const audio = document.createElement("audio");
+  audio.autoplay = true;
+  audio.hidden = true;
+  audio.srcObject = stream;
+  host.appendChild(audio);
+  audio.play().catch((err) => console.warn("[go2rtc-talk] incoming sound blocked:", err?.name || err));
+  return () => {
+    audio.pause();
+    audio.srcObject = null;
+    audio.remove();
+  };
 }
 
 // src/nodes/view/describe-busy.js
@@ -794,8 +822,9 @@ var Go2rtcTalkCard = class extends DoorTileCard {
   }
   createSession() {
     return createVoiceSession({
-      startTurn: () => this.startTurn("voice"),
+      startTurn: () => this.startTurn("voice", { listen: this.config.listen }),
       openMic: () => openMic(),
+      listen: (stream) => playIncoming(this.shadowRoot, stream),
       maxMs: this.config.maxMs,
       onChange: (snapshot) => {
         this._tick(snapshot.state === "live");
@@ -1019,7 +1048,7 @@ var Go2rtcPhraseCard = class extends DoorTileCard {
 };
 
 // src/go2rtc-talk-card.js
-var VERSION = "0.1.0";
+var VERSION = "0.2.0";
 var CARDS = [
   { type: "go2rtc-talk-card", element: Go2rtcTalkCard, name: "go2rtc Talk", description: "Talk to a camera's speaker through go2rtc." },
   { type: "go2rtc-phrase-card", element: Go2rtcPhraseCard, name: "go2rtc Phrase", description: "Speak a text-to-speech phrase through a camera's speaker." }

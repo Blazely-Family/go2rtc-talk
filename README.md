@@ -2,21 +2,22 @@
 
 Two Home Assistant dashboard cards for talking to a camera's speaker through [go2rtc](https://github.com/AlexxIT/go2rtc):
 
-- **Talk** (`custom:go2rtc-talk-card`): live talk from the device's microphone. Tap to start, then tap to stop (two-way: you keep hearing the camera on the same page). It can also be set to hold-to-talk (walkie-talkie).
+- **Talk** (`custom:go2rtc-talk-card`): a live call with the camera. Tap to start and tap to stop. Your microphone goes to the camera's speaker, and the camera's sound comes back on the same line and plays on *this screen only*, for as long as the call lasts. It can also be set to hold-to-talk (walkie-talkie).
 - **Phrase** (`custom:go2rtc-phrase-card`): a quick-reply tile. A tap speaks a text-to-speech phrase through the same speaker, then optionally runs an action (for example, opening a gate after "Come in").
 
-Both cards look like Home Assistant tile cards and only *send* sound. Pictures and the camera's own sound stay with whatever camera card you already use, so adding a Talk button never replaces or reloads your camera view.
+Both cards look like Home Assistant tile cards. Pictures stay with whatever camera card you already use, so adding a Talk button never replaces or reloads your camera view. Because a call brings its own sound, that camera card can stay muted: a screen that merely shows the camera is silent, and only the screen in a call plays what the camera hears.
 
 ## How it works
 
 ```
- panel browser ──WebRTC, send-only audio──▶ go2rtc ──backchannel──▶ camera speaker
+ panel browser ──WebRTC audio: mic ───────▶ go2rtc ──backchannel──▶ camera speaker
+               ◀─────────── camera's sound ──        ◀──────────────── camera microphone
        │                                      ▲
-       │  phrase: TTS clip from Home Assistant │
-       └──────────── same line ───────────────┘
+       │  phrase: TTS clip from Home Assistant │  (send only)
+       └──────────── same kind of line ───────┘
 ```
 
-- The card connects to go2rtc's WebSocket API (`/api/ws?src=<stream>`) with one send-only audio track.
+- The card connects to go2rtc's WebSocket API (`/api/ws?src=<stream>`). A call has a receive-only audio line for the camera's sound and a send-only line for the microphone, the same shape go2rtc's own player uses. A phrase has the send-only line alone.
 - The microphone is only switched on while you are talking, and it is switched off the moment you stop.
 - A phrase is fetched from Home Assistant's text-to-speech (as a media source, so any signed-in user can use it). It is played into the same kind of line, so a phrase and a live talk never fight over the speaker.
 
@@ -29,7 +30,7 @@ Only one person can use a door's speaker at a time. Every Talk and Phrase tile f
 
 ## Requirements
 
-- go2rtc with a stream whose source supports two-way audio (a backchannel). Use a stream that has *only* the talk source if you can: the card never needs video from go2rtc.
+- go2rtc with a stream whose source supports two-way audio (a backchannel). For a call, the stream also needs the camera's audio. The card never asks for video, so go2rtc only pulls the audio while someone is talking.
 - go2rtc's `api` must allow the dashboard's origin (`origin: "*"` or your Home Assistant address), and its WebRTC port must be reachable from the screens that use the card.
 - Home Assistant must be served over HTTPS (or opened on localhost), because browsers only allow the microphone on secure pages.
 
@@ -74,6 +75,7 @@ after_action:
 | `name`, `icon`, `color` | both | Talk / `mdi:microphone` | how the tile looks; `color` takes Home Assistant colour names or any CSS colour |
 | `from` | both | the signed-in user's name | the name other screens see while this one has the speaker |
 | `press` | Talk | `tap` | `tap`: tap to start, tap to stop (two-way). `hold`: talk while held |
+| `listen` | Talk | `true` | bring the camera's sound back and play it here while talking; set `false` if another card on the page already plays it |
 | `max_seconds` | Talk | `300` | a talk ends by itself after this long; `0` = never |
 | `message`, `tts_engine` | Phrase | | the words, and the text-to-speech entity that says them |
 | `language`, `tts_options` | Phrase | | passed to the TTS engine |
@@ -105,7 +107,7 @@ src/phrase-card.js           Phrase card: phrase session + follow-up action
 
 press ──▶ session ──▶ take-turn ──▶ claim-turn  (who gets the speaker)
               │              └────▶ talk-line ──▶ go2rtc-signal   (the WebRTC line)
-              ├── voice:  open-mic
+              ├── voice:  open-mic, play-incoming (the camera's sound, during a call)
               └── phrase: fetch-tts-clip ──▶ clip-to-track
 hass ──▶ read-door-state ─┐
 go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-tile
@@ -115,8 +117,8 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 |---|---|---|
 | `nodes/config/` | read-door-config, read-talk-config, read-phrase-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
 | `nodes/door/` | go2rtc-urls, resolve-door, read-door-state, claim-turn, poll-go2rtc-busy, watch-go2rtc-busy | which door, who has its speaker, claiming and giving it back |
-| `nodes/line/` | go2rtc-signal, talk-line | the send-only WebRTC connection to go2rtc |
-| `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track | sound sources: the microphone, or a TTS clip turned into a track |
+| `nodes/line/` | go2rtc-signal, talk-line | the WebRTC connection to go2rtc (send, or send and receive for a call) |
+| `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track, play-incoming | sound: the microphone, a TTS clip turned into a track, and playing the camera's sound during a call |
 | `nodes/session/` | take-turn, session-state, voice-session, phrase-session | the steps of a talk or a phrase, with clean-up on every path |
 | `nodes/view/` | pick-talk-view, pick-phrase-view, describe-busy, describe-error, pick-color | what the tile says and what colour it is |
 | `nodes/render/` | render-tile, styles | drawing the tile |
