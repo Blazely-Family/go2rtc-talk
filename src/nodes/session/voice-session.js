@@ -4,17 +4,19 @@
  * The mic and the line start together; the mic is only put on the line once both are ready, and
  * both are switched off the moment the talk ends. A talk also ends by itself after maxMs, or if
  * the line drops.
+ * When the line brings the camera's sound back (a call), it plays from the moment the talk is live
+ * until it ends.
  * In:  { startTurn() -> Promise<turn> (take-turn bound to this door), openMic() -> Promise<mic>,
- *        maxMs, onChange(snapshot) }
+ *        listen(stream) -> stop() (play-incoming bound to the card), maxMs, onChange(snapshot) }
  * Out: { get(), begin(), end(), stop() (same as end; used when the card leaves the screen),
  *        dispose() }   snapshot = { state, reason?, startedAt? }
  */
 import { createSessionState } from "./session-state.js";
 
-export function createVoiceSession({ startTurn, openMic, maxMs, onChange }) {
+export function createVoiceSession({ startTurn, openMic, listen, maxMs, onChange }) {
   const status = createSessionState(onChange);
   let attempt = 0;      // bumps on every begin/end so a slow start that was cancelled cleans up
-  let current = null;   // { turn, mic, maxTimer, unwatch }
+  let current = null;   // { turn, mic, maxTimer, unwatch, stopListening }
 
   async function begin() {
     if (!["idle", "error"].includes(status.get().state)) return;
@@ -33,9 +35,10 @@ export function createVoiceSession({ startTurn, openMic, maxMs, onChange }) {
     }
 
     await turn.line.setTrack(mic.track);
+    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming) : () => {};
     const unwatch = turn.line.onClosed(() => finish("lost"));
     const maxTimer = maxMs > 0 ? setTimeout(() => finish(), maxMs) : null;
-    current = { turn, mic, maxTimer, unwatch };
+    current = { turn, mic, maxTimer, unwatch, stopListening };
     status.set("live", { startedAt: Date.now() });
   }
 
@@ -46,6 +49,7 @@ export function createVoiceSession({ startTurn, openMic, maxMs, onChange }) {
     if (ending) {
       clearTimeout(ending.maxTimer);
       ending.unwatch();
+      ending.stopListening();
       ending.mic.stop();
       await ending.turn.end();
     }

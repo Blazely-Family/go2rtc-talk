@@ -70,14 +70,15 @@ export class DoorTileCard extends HTMLElement {
   }
 
   // ---- for subclasses --------------------------------------------------------------------
-  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js). */
-  startTurn(kind) {
+  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js).
+   *  listen: also bring the camera's sound back on the same line (a call). */
+  startTurn(kind, { listen = false } = {}) {
     const door = this._door;
     const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
     return takeTurn({
       claim: () => claimTurn(this._hass, door, who),
       release: () => releaseTurn(this._hass, door, who),
-      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers }),
+      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers, listen }),
     });
   }
 
