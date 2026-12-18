@@ -1048,7 +1048,7 @@ var Go2rtcPhraseCard = class extends DoorTileCard {
 };
 
 // src/go2rtc-talk-card.js
-var VERSION = "0.1.0";
+var VERSION = "0.2.0";
 var CARDS = [
   { type: "go2rtc-talk-card", element: Go2rtcTalkCard, name: "go2rtc Talk", description: "Talk to a camera's speaker through go2rtc." },
   { type: "go2rtc-phrase-card", element: Go2rtcPhraseCard, name: "go2rtc Phrase", description: "Speak a text-to-speech phrase through a camera's speaker." }
