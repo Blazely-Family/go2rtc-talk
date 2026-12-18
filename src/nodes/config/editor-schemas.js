@@ -24,7 +24,7 @@ const LOOK_FIELDS = [
 ];
 
 const LABELS = {
-  entity: "Door (go2rtc Talk)",
+  entity: "Speaker (go2rtc Talk)",
   url: "go2rtc address, as this browser reaches it",
   stream: "go2rtc stream with the camera's speaker",
   name: "Name",

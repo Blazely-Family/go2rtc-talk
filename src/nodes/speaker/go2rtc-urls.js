@@ -1,5 +1,5 @@
 /**
- * go2rtc-urls: builds the two go2rtc addresses a door needs from its base URL and stream name.
+ * go2rtc-urls: builds the two go2rtc addresses a speaker needs from its base URL and stream name.
  * In:  baseUrl (e.g. "https://go2rtc.example.lan:1984", a trailing /api/ws is tolerated), stream
  * Out: { wsUrl: "wss://…/api/ws?src=STREAM", streamsUrl: "https://…/api/streams?src=STREAM" }
  */

@@ -23,7 +23,7 @@ Both cards look like Home Assistant tile cards. Pictures stay with whatever came
 
 ### Knowing who has the speaker
 
-Only one person can use a door's speaker at a time. Every Talk and Phrase tile for that door, on every screen, shows who has it and greys out until it is free again ("Kitchen is talking", "Office is sending a phrase").
+Only one person can use a camera's speaker at a time. Every Talk and Phrase tile for that speaker, on every screen, shows who has it and greys out until it is free again ("Kitchen is talking", "Office is sending a phrase").
 
 - **With the go2rtc Talk integration** (recommended): Home Assistant decides who gets the speaker. A second claim is refused, so two screens can't both start talking. Every screen sees the holder's name. The integration also notices when a screen disappears mid-talk and frees the speaker by itself. Its entities can drive automations, such as sending other screens back to their home view when someone starts talking.
 - **Without it**: the card asks go2rtc every few seconds whether someone is already sending sound. Busy still works, but nobody's name is known.
@@ -46,7 +46,7 @@ Both cards have a visual editor. In YAML:
 ```yaml
 # With the go2rtc Talk integration
 type: custom:go2rtc-talk-card
-entity: binary_sensor.front_door_talking
+entity: binary_sensor.front_door_speaker_talking
 ```
 
 ```yaml
@@ -59,7 +59,7 @@ press: hold
 
 ```yaml
 type: custom:go2rtc-phrase-card
-entity: binary_sensor.front_door_talking
+entity: binary_sensor.front_door_speaker_talking
 name: On my way
 message: Hello! Please wait there, someone is on the way.
 tts_engine: tts.example_voice
@@ -70,7 +70,7 @@ after_action:
 
 | option | card | default | what it does |
 |---|---|---|---|
-| `entity` | both | | the door's **Talking** entity from the go2rtc Talk integration |
+| `entity` | both | | the speaker's **Talking** entity from the go2rtc Talk integration |
 | `url`, `stream` | both | | instead of `entity`: go2rtc's address as the *browser* reaches it, and the stream to talk to |
 | `name`, `icon`, `color` | both | Talk / `mdi:microphone` | how the tile looks; `color` takes Home Assistant colour names or any CSS colour |
 | `from` | both | the signed-in user's name | the name other screens see while this one has the speaker |
@@ -100,7 +100,7 @@ Every file does one job and starts with a comment saying what it takes in and wh
 
 ```
 src/go2rtc-talk-card.js      entry: registers both cards
-src/door-tile-card.js        what both cards share: find the door, follow who has the speaker,
+src/speaker-tile-card.js     what both cards share: find the speaker, follow who has it,
                              draw the tile, wire presses, stop when the card leaves the screen
 src/talk-card.js             Talk card: voice session + the clock on the tile
 src/phrase-card.js           Phrase card: phrase session + follow-up action
@@ -109,14 +109,14 @@ press ──▶ session ──▶ take-turn ──▶ claim-turn  (who gets the 
               │              └────▶ talk-line ──▶ go2rtc-signal   (the WebRTC line)
               ├── voice:  open-mic, play-incoming (the camera's sound, during a call)
               └── phrase: fetch-tts-clip ──▶ clip-to-track
-hass ──▶ read-door-state ─┐
+hass ──▶ read-speaker-state ─┐
 go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-tile
 ```
 
 | folder | files | job |
 |---|---|---|
-| `nodes/config/` | read-door-config, read-talk-config, read-phrase-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
-| `nodes/door/` | go2rtc-urls, resolve-door, read-door-state, claim-turn, poll-go2rtc-busy, watch-go2rtc-busy | which door, who has its speaker, claiming and giving it back |
+| `nodes/config/` | read-speaker-config, read-talk-config, read-phrase-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
+| `nodes/speaker/` | go2rtc-urls, resolve-speaker, read-speaker-state, claim-turn, poll-go2rtc-busy, watch-go2rtc-busy | which speaker, who has it, claiming and giving it back |
 | `nodes/line/` | go2rtc-signal, talk-line | the WebRTC connection to go2rtc (send, or send and receive for a call) |
 | `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track, play-incoming | sound: the microphone, a TTS clip turned into a track, and playing the camera's sound during a call |
 | `nodes/session/` | take-turn, session-state, voice-session, phrase-session | the steps of a talk or a phrase, with clean-up on every path |
@@ -129,7 +129,7 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 
 ```
 npm install
-npm test        # config, views, door state, sessions and the line, against fakes
+npm test        # config, views, speaker state, sessions and the line, against fakes
 npm run build   # bundles src/ into dist/go2rtc-talk-card.js
 ```
 

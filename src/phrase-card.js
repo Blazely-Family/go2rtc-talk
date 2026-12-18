@@ -1,10 +1,10 @@
 /**
  * phrase-card: <go2rtc-phrase-card>, one quick-reply tile. A tap speaks the phrase through the
- * door's speaker over the same go2rtc line the Talk card uses, then runs the phrase's follow-up
- * action. Everything shared with the Talk card is in door-tile-card.js.
+ * camera's speaker over the same go2rtc line the Talk card uses, then runs the phrase's follow-up
+ * action. Everything shared with the Talk card is in speaker-tile-card.js.
  */
-import { DoorTileCard } from "./door-tile-card.js";
-import { firstDoorEntity } from "./talk-card.js";
+import { SpeakerTileCard } from "./speaker-tile-card.js";
+import { firstSpeakerEntity } from "./talk-card.js";
 import { readPhraseConfig } from "./nodes/config/read-phrase-config.js";
 import { PHRASE_FORM } from "./nodes/config/editor-schemas.js";
 import { createPhraseSession } from "./nodes/session/phrase-session.js";
@@ -13,11 +13,11 @@ import { clipToTrack } from "./nodes/audio/clip-to-track.js";
 import { pickPhraseView } from "./nodes/view/pick-phrase-view.js";
 import { fireAction } from "./nodes/ha/fire-action.js";
 
-export class Go2rtcPhraseCard extends DoorTileCard {
+export class Go2rtcPhraseCard extends SpeakerTileCard {
   static getConfigForm() { return PHRASE_FORM; }
   static getStubConfig(hass) {
     const engine = Object.keys(hass?.states || {}).find((id) => id.startsWith("tts.")) || "";
-    return { entity: firstDoorEntity(hass) || "", message: "Hello! Someone will be with you shortly.", tts_engine: engine };
+    return { entity: firstSpeakerEntity(hass) || "", message: "Hello! Someone will be with you shortly.", tts_engine: engine };
   }
 
   readConfig(raw) { return readPhraseConfig(raw); }

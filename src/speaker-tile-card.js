@@ -1,19 +1,19 @@
 /**
- * door-tile-card: what both cards have in common, as a base class. It
- *   - reads the door settings and finds the door (resolve-door) once Home Assistant is ready,
- *   - follows who has the door's speaker (read-door-state, or watch-go2rtc-busy without the
+ * speaker-tile-card: what both cards have in common, as a base class. It
+ *   - reads the speaker settings and finds the speaker (resolve-speaker) once Home Assistant is ready,
+ *   - follows who has the camera's speaker (read-speaker-state, or watch-go2rtc-busy without the
  *     integration),
  *   - draws the tile (render-tile) and re-draws only when something it shows has changed,
  *   - wires presses (press-control) and ends any talk when the card leaves the screen.
  * A subclass supplies the parts that differ:
- *   readConfig(raw) -> config        createSession(door) -> session (get/stop/dispose + its own verbs)
+ *   readConfig(raw) -> config        createSession(speaker) -> session (get/stop/dispose + its own verbs)
  *   pickView(state) -> view          pressHandlers() -> { mode, onToggle, onStart, onStop }
  *   sessionBusy() -> bool (true while this card is using the speaker)
  */
-import { resolveDoor } from "./nodes/door/resolve-door.js";
-import { readDoorState } from "./nodes/door/read-door-state.js";
-import { watchGo2rtcBusy } from "./nodes/door/watch-go2rtc-busy.js";
-import { claimTurn, releaseTurn } from "./nodes/door/claim-turn.js";
+import { resolveSpeaker } from "./nodes/speaker/resolve-speaker.js";
+import { readSpeakerState } from "./nodes/speaker/read-speaker-state.js";
+import { watchGo2rtcBusy } from "./nodes/speaker/watch-go2rtc-busy.js";
+import { claimTurn, releaseTurn } from "./nodes/speaker/claim-turn.js";
 import { openTalkLine } from "./nodes/line/talk-line.js";
 import { takeTurn } from "./nodes/session/take-turn.js";
 import { createTile, updateTile } from "./nodes/render/render-tile.js";
@@ -23,14 +23,14 @@ import { STYLES } from "./nodes/render/styles.js";
 
 const UNKNOWN_STATE = { known: false, busy: false, from: null, kind: null };
 
-export class DoorTileCard extends HTMLElement {
+export class SpeakerTileCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._clientId = globalThis.crypto?.randomUUID?.() || String(Math.random()).slice(2);
-    this._doorState = UNKNOWN_STATE;
+    this._speakerState = UNKNOWN_STATE;
     this._go2rtcBusy = false;
-    this._door = null;
+    this._speaker = null;
     this._session = null;
     this._lastViewKey = "";
     this._onVisibility = () => { if (document.visibilityState === "hidden") this.stopUsingSpeaker(); };
@@ -39,16 +39,16 @@ export class DoorTileCard extends HTMLElement {
   // ---- Home Assistant card API -----------------------------------------------------------
   setConfig(raw) {
     this._config = this.readConfig(raw);   // throws a readable error for HA to show
-    this._teardownDoor();
+    this._teardownSpeaker();
     this._render(true);
   }
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._door && !this._resolving) this._resolveDoor();
-    const next = this._door ? readDoorState(hass, this._door) : UNKNOWN_STATE;
-    if (next.busy !== this._doorState.busy || next.from !== this._doorState.from || next.kind !== this._doorState.kind) {
-      this._doorState = next;
+    if (!this._speaker && !this._resolving) this._resolveSpeaker();
+    const next = this._speaker ? readSpeakerState(hass, this._speaker) : UNKNOWN_STATE;
+    if (next.busy !== this._speakerState.busy || next.from !== this._speakerState.from || next.kind !== this._speakerState.kind) {
+      this._speakerState = next;
       this._render();
     }
   }
@@ -70,15 +70,15 @@ export class DoorTileCard extends HTMLElement {
   }
 
   // ---- for subclasses --------------------------------------------------------------------
-  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js).
+  /** A turn on this speaker: claim it, then open the line (see take-turn.js).
    *  listen: also bring the camera's sound back on the same line (a call). */
   startTurn(kind, { listen = false } = {}) {
-    const door = this._door;
+    const speaker = this._speaker;
     const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
     return takeTurn({
-      claim: () => claimTurn(this._hass, door, who),
-      release: () => releaseTurn(this._hass, door, who),
-      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers, listen }),
+      claim: () => claimTurn(this._hass, speaker, who),
+      release: () => releaseTurn(this._hass, speaker, who),
+      openLine: () => openTalkLine({ wsUrl: speaker.wsUrl, iceServers: speaker.iceServers, listen }),
     });
   }
 
@@ -92,40 +92,40 @@ export class DoorTileCard extends HTMLElement {
   get config() { return this._config; }
 
   // ---- internals -------------------------------------------------------------------------
-  async _resolveDoor() {
+  async _resolveSpeaker() {
     if (!this._hass || !this._config) return;
     this._resolving = true;
     try {
-      this._door = await resolveDoor(this._hass, this._config);
-      this._session = this.createSession(this._door);
-      this._doorState = readDoorState(this._hass, this._door);
+      this._speaker = await resolveSpeaker(this._hass, this._config);
+      this._session = this.createSession(this._speaker);
+      this._speakerState = readSpeakerState(this._hass, this._speaker);
       this._startWatching();
     } catch (err) {
-      console.warn("[go2rtc-talk] door not found:", err?.message || err);
-      this._doorError = true;
+      console.warn("[go2rtc-talk] speaker not found:", err?.message || err);
+      this._speakerError = true;
     } finally {
       this._resolving = false;
       this._render(true);
     }
   }
 
-  _teardownDoor() {
+  _teardownSpeaker() {
     this._stopWatching?.();
     this._stopWatching = null;
     this.stopUsingSpeaker();
     this._session?.dispose();
     this._session = null;
-    this._door = null;
-    this._doorError = false;
-    this._doorState = UNKNOWN_STATE;
+    this._speaker = null;
+    this._speakerError = false;
+    this._speakerState = UNKNOWN_STATE;
     this._go2rtcBusy = false;
-    if (this._hass) this._resolveDoor();
+    if (this._hass) this._resolveSpeaker();
   }
 
   _startWatching() {
-    if (this._stopWatching || !this._door || this._door.entityId || !this.isConnected) return;
+    if (this._stopWatching || !this._speaker || this._speaker.entityId || !this.isConnected) return;
     this._stopWatching = watchGo2rtcBusy({
-      streamsUrl: this._door.streamsUrl,
+      streamsUrl: this._speaker.streamsUrl,
       shouldCheck: () => document.visibilityState === "visible" && !this.sessionBusy(),
       onChange: (busy) => { this._go2rtcBusy = busy; this._render(); },
     });
@@ -148,11 +148,11 @@ export class DoorTileCard extends HTMLElement {
         onStop: () => press.onStop?.(),
       });
     }
-    const view = this._doorError
-      ? { icon: this._config.icon, primary: this._config.name, secondary: "Door not found", color: "var(--disabled-color)", disabled: true }
+    const view = this._speakerError
+      ? { icon: this._config.icon, primary: this._config.name, secondary: "Speaker not found", color: "var(--disabled-color)", disabled: true }
       : this.pickView({
         session: this._session?.get() || { state: "idle" },
-        doorState: this._doorState,
+        speakerState: this._speakerState,
         go2rtcBusy: this._go2rtcBusy,
         config: this._config,
         now: Date.now(),

@@ -1,5 +1,5 @@
 /**
- * take-turn: gets a door's speaker ready to send sound: claim it, then open the talk line.
+ * take-turn: gets a camera's speaker ready to send sound: claim it, then open the talk line.
  * Undoes whatever it already did if a later step fails, so a failed start never leaves a claim
  * or a connection behind.
  * In:  { claim() -> Promise, release() -> Promise, openLine() -> talk line (see talk-line.js) }

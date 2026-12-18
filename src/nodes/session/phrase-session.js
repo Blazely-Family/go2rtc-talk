@@ -1,5 +1,5 @@
 /**
- * phrase-session: sends one spoken phrase to a door's speaker, then runs the phrase's follow-up
+ * phrase-session: sends one spoken phrase to a camera's speaker, then runs the phrase's follow-up
  * action (for example opening the gate after "Come in").
  * States: idle -> starting -> speaking -> idle, or -> error (shown briefly, then idle).
  * The TTS clip is fetched while the line connects, so the wait is the longer of the two.

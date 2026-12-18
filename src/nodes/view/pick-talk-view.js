@@ -1,6 +1,6 @@
 /**
  * pick-talk-view: what the Talk tile shows right now.
- * In:  { session snapshot (voice-session), doorState (read-door-state), go2rtcBusy (bool),
+ * In:  { session snapshot (voice-session), speakerState (read-speaker-state), go2rtcBusy (bool),
  *        config (read-talk-config), now (ms) }
  * Out: view = { icon, primary, secondary, color, active (filled icon), disabled (presses ignored) }
  */
@@ -8,7 +8,7 @@ import { describeBusy } from "./describe-busy.js";
 import { describeError } from "./describe-error.js";
 import { pickColor, IDLE_FALLBACK, ACTIVE_COLOR, DISABLED_COLOR } from "./pick-color.js";
 
-export function pickTalkView({ session, doorState, go2rtcBusy, config, now }) {
+export function pickTalkView({ session, speakerState, go2rtcBusy, config, now }) {
   const base = { icon: config.icon, primary: config.name, active: false, disabled: false };
   const idleColor = pickColor(config.color, IDLE_FALLBACK);
 
@@ -20,7 +20,7 @@ export function pickTalkView({ session, doorState, go2rtcBusy, config, now }) {
   if (session.state === "starting") return { ...base, secondary: "Connecting…", color: ACTIVE_COLOR };
   if (session.state === "error") return { ...base, secondary: describeError(session.reason), color: idleColor };
 
-  const busy = describeBusy(doorState, go2rtcBusy);
+  const busy = describeBusy(speakerState, go2rtcBusy);
   if (busy) return { ...base, icon: "mdi:microphone-off", secondary: busy, color: DISABLED_COLOR, disabled: true };
 
   return { ...base, secondary: config.press === "hold" ? "Hold to talk" : "Tap to talk", color: idleColor };

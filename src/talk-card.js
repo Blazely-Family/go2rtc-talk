@@ -1,11 +1,11 @@
 /**
  * talk-card: <go2rtc-talk-card>, the live Talk button. Tap to talk (two-way) or hold to talk,
- * from this panel's microphone to the door's speaker. By default a talk is a call: the camera's
+ * from this panel's microphone to the camera's speaker. By default a talk is a call: the camera's
  * sound comes back on the same line and plays on this screen only, for as long as the talk lasts.
- * Everything shared with the Phrase card is in door-tile-card.js; this file only wires the voice
+ * Everything shared with the Phrase card is in speaker-tile-card.js; this file only wires the voice
  * session and the clock on the tile.
  */
-import { DoorTileCard } from "./door-tile-card.js";
+import { SpeakerTileCard } from "./speaker-tile-card.js";
 import { readTalkConfig } from "./nodes/config/read-talk-config.js";
 import { TALK_FORM } from "./nodes/config/editor-schemas.js";
 import { createVoiceSession } from "./nodes/session/voice-session.js";
@@ -15,9 +15,9 @@ import { pickTalkView } from "./nodes/view/pick-talk-view.js";
 
 const TICK_MS = 1000;
 
-export class Go2rtcTalkCard extends DoorTileCard {
+export class Go2rtcTalkCard extends SpeakerTileCard {
   static getConfigForm() { return TALK_FORM; }
-  static getStubConfig(hass) { return { entity: firstDoorEntity(hass) || "" }; }
+  static getStubConfig(hass) { return { entity: firstSpeakerEntity(hass) || "" }; }
 
   readConfig(raw) { return readTalkConfig(raw); }
 
@@ -60,6 +60,6 @@ export class Go2rtcTalkCard extends DoorTileCard {
   }
 }
 
-export function firstDoorEntity(hass) {
+export function firstSpeakerEntity(hass) {
   return Object.values(hass?.entities || {}).find((e) => e.platform === "go2rtc_talk" && e.entity_id.startsWith("binary_sensor."))?.entity_id;
 }

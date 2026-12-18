@@ -1,5 +1,5 @@
 /**
- * watch-go2rtc-busy: for doors without the integration, keeps asking go2rtc every few seconds
+ * watch-go2rtc-busy: for speakers without the integration, keeps asking go2rtc every few seconds
  * whether someone is talking, while the card is on screen and this card isn't talking itself
  * (our own connection would count as a talker).
  * In:  { streamsUrl, shouldCheck() -> bool, onChange(busy: bool), intervalMs }

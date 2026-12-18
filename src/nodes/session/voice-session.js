@@ -1,12 +1,12 @@
 /**
- * voice-session: one live talk from this panel's microphone to a door's speaker.
+ * voice-session: one live talk from this panel's microphone to a camera's speaker.
  * States: idle -> starting -> live -> idle, or -> error (shown briefly, then idle).
  * The mic and the line start together; the mic is only put on the line once both are ready, and
  * both are switched off the moment the talk ends. A talk also ends by itself after maxMs, or if
  * the line drops.
  * When the line brings the camera's sound back (a call), it plays from the moment the talk is live
  * until it ends.
- * In:  { startTurn() -> Promise<turn> (take-turn bound to this door), openMic() -> Promise<mic>,
+ * In:  { startTurn() -> Promise<turn> (take-turn bound to this speaker), openMic() -> Promise<mic>,
  *        listen(stream) -> stop() (play-incoming bound to the card), maxMs, onChange(snapshot) }
  * Out: { get(), begin(), end(), stop() (same as end; used when the card leaves the screen),
  *        dispose() }   snapshot = { state, reason?, startedAt? }

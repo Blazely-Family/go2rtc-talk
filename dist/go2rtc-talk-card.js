@@ -1,4 +1,4 @@
-// src/nodes/door/go2rtc-urls.js
+// src/nodes/speaker/go2rtc-urls.js
 function go2rtcUrls(baseUrl, stream) {
   const base = String(baseUrl || "").trim().replace(/\/+$/, "").replace(/\/api\/(ws|webrtc|streams)$/i, "");
   const src = "src=" + encodeURIComponent(stream);
@@ -8,15 +8,15 @@ function go2rtcUrls(baseUrl, stream) {
   };
 }
 
-// src/nodes/door/resolve-door.js
-async function resolveDoor(hass, config) {
+// src/nodes/speaker/resolve-speaker.js
+async function resolveSpeaker(hass, config) {
   if (config.entity) {
-    const info = await hass.callWS({ type: "go2rtc_talk/door", entity_id: config.entity });
-    return makeDoor({ name: info.name, entityId: config.entity, url: info.url, stream: info.stream, config });
+    const info = await hass.callWS({ type: "go2rtc_talk/speaker", entity_id: config.entity });
+    return makeSpeaker({ name: info.name, entityId: config.entity, url: info.url, stream: info.stream, config });
   }
-  return makeDoor({ name: config.stream, entityId: null, url: config.url, stream: config.stream, config });
+  return makeSpeaker({ name: config.stream, entityId: null, url: config.url, stream: config.stream, config });
 }
-function makeDoor({ name, entityId, url, stream, config }) {
+function makeSpeaker({ name, entityId, url, stream, config }) {
   return {
     key: entityId || `${url}#${stream}`,
     name,
@@ -26,18 +26,18 @@ function makeDoor({ name, entityId, url, stream, config }) {
   };
 }
 
-// src/nodes/door/read-door-state.js
+// src/nodes/speaker/read-speaker-state.js
 var FROM_KEY = "talking_from";
 var KIND_KEY = "talk_type";
-function readDoorState(hass, door) {
-  if (!door?.entityId) return { known: false, busy: false, from: null, kind: null };
-  const busy = hass.states[door.entityId]?.state === "on";
+function readSpeakerState(hass, speaker) {
+  if (!speaker?.entityId) return { known: false, busy: false, from: null, kind: null };
+  const busy = hass.states[speaker.entityId]?.state === "on";
   if (!busy) return { known: true, busy: false, from: null, kind: null };
   return {
     known: true,
     busy: true,
-    from: siblingState(hass, door.entityId, FROM_KEY),
-    kind: siblingState(hass, door.entityId, KIND_KEY)
+    from: siblingState(hass, speaker.entityId, FROM_KEY),
+    kind: siblingState(hass, speaker.entityId, KIND_KEY)
   };
 }
 function siblingState(hass, entityId, translationKey) {
@@ -50,7 +50,7 @@ function siblingState(hass, entityId, translationKey) {
   return state && state !== "unknown" && state !== "unavailable" ? state : null;
 }
 
-// src/nodes/door/poll-go2rtc-busy.js
+// src/nodes/speaker/poll-go2rtc-busy.js
 var TIMEOUT_MS = 2500;
 function countTalkers(streamInfo) {
   const consumers = streamInfo?.consumers || [];
@@ -69,7 +69,7 @@ async function fetchTalkers(streamsUrl, fetchFn = globalThis.fetch) {
   }
 }
 
-// src/nodes/door/watch-go2rtc-busy.js
+// src/nodes/speaker/watch-go2rtc-busy.js
 function watchGo2rtcBusy({ streamsUrl, shouldCheck, onChange, intervalMs = 3e3 }) {
   let last = false;
   let stopped = false;
@@ -89,22 +89,22 @@ function watchGo2rtcBusy({ streamsUrl, shouldCheck, onChange, intervalMs = 3e3 }
   };
 }
 
-// src/nodes/door/claim-turn.js
-async function claimTurn(hass, door, { clientId, from, kind }) {
-  if (!door.entityId) {
-    if (await fetchTalkers(door.streamsUrl) > 0) throw new Error("busy");
+// src/nodes/speaker/claim-turn.js
+async function claimTurn(hass, speaker, { clientId, from, kind }) {
+  if (!speaker.entityId) {
+    if (await fetchTalkers(speaker.streamsUrl) > 0) throw new Error("busy");
     return;
   }
   try {
-    await hass.callService("go2rtc_talk", "claim", { client_id: clientId, from, kind }, { entity_id: door.entityId });
+    await hass.callService("go2rtc_talk", "claim", { client_id: clientId, from, kind }, { entity_id: speaker.entityId });
   } catch (err) {
     throw new Error(String(err?.translation_key || err?.message || err).includes("busy") ? "busy" : "claim failed");
   }
 }
-async function releaseTurn(hass, door, { clientId }) {
-  if (!door.entityId) return;
+async function releaseTurn(hass, speaker, { clientId }) {
+  if (!speaker.entityId) return;
   try {
-    await hass.callService("go2rtc_talk", "release", { client_id: clientId }, { entity_id: door.entityId });
+    await hass.callService("go2rtc_talk", "release", { client_id: clientId }, { entity_id: speaker.entityId });
   } catch {
   }
 }
@@ -382,16 +382,16 @@ var STYLES = `
   }
 `;
 
-// src/door-tile-card.js
+// src/speaker-tile-card.js
 var UNKNOWN_STATE = { known: false, busy: false, from: null, kind: null };
-var DoorTileCard = class extends HTMLElement {
+var SpeakerTileCard = class extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this._clientId = globalThis.crypto?.randomUUID?.() || String(Math.random()).slice(2);
-    this._doorState = UNKNOWN_STATE;
+    this._speakerState = UNKNOWN_STATE;
     this._go2rtcBusy = false;
-    this._door = null;
+    this._speaker = null;
     this._session = null;
     this._lastViewKey = "";
     this._onVisibility = () => {
@@ -401,15 +401,15 @@ var DoorTileCard = class extends HTMLElement {
   // ---- Home Assistant card API -----------------------------------------------------------
   setConfig(raw) {
     this._config = this.readConfig(raw);
-    this._teardownDoor();
+    this._teardownSpeaker();
     this._render(true);
   }
   set hass(hass) {
     this._hass = hass;
-    if (!this._door && !this._resolving) this._resolveDoor();
-    const next = this._door ? readDoorState(hass, this._door) : UNKNOWN_STATE;
-    if (next.busy !== this._doorState.busy || next.from !== this._doorState.from || next.kind !== this._doorState.kind) {
-      this._doorState = next;
+    if (!this._speaker && !this._resolving) this._resolveSpeaker();
+    const next = this._speaker ? readSpeakerState(hass, this._speaker) : UNKNOWN_STATE;
+    if (next.busy !== this._speakerState.busy || next.from !== this._speakerState.from || next.kind !== this._speakerState.kind) {
+      this._speakerState = next;
       this._render();
     }
   }
@@ -431,15 +431,15 @@ var DoorTileCard = class extends HTMLElement {
     this.stopUsingSpeaker();
   }
   // ---- for subclasses --------------------------------------------------------------------
-  /** A turn on this door's speaker: claim it, then open the line (see take-turn.js).
+  /** A turn on this speaker: claim it, then open the line (see take-turn.js).
    *  listen: also bring the camera's sound back on the same line (a call). */
   startTurn(kind, { listen = false } = {}) {
-    const door = this._door;
+    const speaker = this._speaker;
     const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
     return takeTurn({
-      claim: () => claimTurn(this._hass, door, who),
-      release: () => releaseTurn(this._hass, door, who),
-      openLine: () => openTalkLine({ wsUrl: door.wsUrl, iceServers: door.iceServers, listen })
+      claim: () => claimTurn(this._hass, speaker, who),
+      release: () => releaseTurn(this._hass, speaker, who),
+      openLine: () => openTalkLine({ wsUrl: speaker.wsUrl, iceServers: speaker.iceServers, listen })
     });
   }
   /** Ends whatever this card is doing with the speaker; the card stays ready for the next press. */
@@ -457,38 +457,38 @@ var DoorTileCard = class extends HTMLElement {
     return this._config;
   }
   // ---- internals -------------------------------------------------------------------------
-  async _resolveDoor() {
+  async _resolveSpeaker() {
     if (!this._hass || !this._config) return;
     this._resolving = true;
     try {
-      this._door = await resolveDoor(this._hass, this._config);
-      this._session = this.createSession(this._door);
-      this._doorState = readDoorState(this._hass, this._door);
+      this._speaker = await resolveSpeaker(this._hass, this._config);
+      this._session = this.createSession(this._speaker);
+      this._speakerState = readSpeakerState(this._hass, this._speaker);
       this._startWatching();
     } catch (err) {
-      console.warn("[go2rtc-talk] door not found:", err?.message || err);
-      this._doorError = true;
+      console.warn("[go2rtc-talk] speaker not found:", err?.message || err);
+      this._speakerError = true;
     } finally {
       this._resolving = false;
       this._render(true);
     }
   }
-  _teardownDoor() {
+  _teardownSpeaker() {
     this._stopWatching?.();
     this._stopWatching = null;
     this.stopUsingSpeaker();
     this._session?.dispose();
     this._session = null;
-    this._door = null;
-    this._doorError = false;
-    this._doorState = UNKNOWN_STATE;
+    this._speaker = null;
+    this._speakerError = false;
+    this._speakerState = UNKNOWN_STATE;
     this._go2rtcBusy = false;
-    if (this._hass) this._resolveDoor();
+    if (this._hass) this._resolveSpeaker();
   }
   _startWatching() {
-    if (this._stopWatching || !this._door || this._door.entityId || !this.isConnected) return;
+    if (this._stopWatching || !this._speaker || this._speaker.entityId || !this.isConnected) return;
     this._stopWatching = watchGo2rtcBusy({
-      streamsUrl: this._door.streamsUrl,
+      streamsUrl: this._speaker.streamsUrl,
       shouldCheck: () => document.visibilityState === "visible" && !this.sessionBusy(),
       onChange: (busy) => {
         this._go2rtcBusy = busy;
@@ -517,9 +517,9 @@ var DoorTileCard = class extends HTMLElement {
         onStop: () => press.onStop?.()
       });
     }
-    const view = this._doorError ? { icon: this._config.icon, primary: this._config.name, secondary: "Door not found", color: "var(--disabled-color)", disabled: true } : this.pickView({
+    const view = this._speakerError ? { icon: this._config.icon, primary: this._config.name, secondary: "Speaker not found", color: "var(--disabled-color)", disabled: true } : this.pickView({
       session: this._session?.get() || { state: "idle" },
-      doorState: this._doorState,
+      speakerState: this._speakerState,
       go2rtcBusy: this._go2rtcBusy,
       config: this._config,
       now: Date.now()
@@ -535,13 +535,13 @@ var DoorTileCard = class extends HTMLElement {
   }
 };
 
-// src/nodes/config/read-door-config.js
-function readDoorConfig(raw) {
+// src/nodes/config/read-speaker-config.js
+function readSpeakerConfig(raw) {
   const entity = raw.entity || null;
   const url = raw.url || null;
   const stream = raw.stream || null;
   if (!entity && !(url && stream)) {
-    throw new Error("Set `entity` (a go2rtc Talk door), or `url` and `stream` for go2rtc directly.");
+    throw new Error("Set `entity` (a go2rtc Talk speaker), or `url` and `stream` for go2rtc directly.");
   }
   return {
     entity,
@@ -558,7 +558,7 @@ function readTalkConfig(raw) {
   const press = raw.press === "hold" ? "hold" : "tap";
   const maxSeconds = Number.isFinite(Number(raw.max_seconds)) ? Number(raw.max_seconds) : DEFAULT_MAX_SECONDS;
   return {
-    ...readDoorConfig(raw),
+    ...readSpeakerConfig(raw),
     name: raw.name || "Talk",
     icon: raw.icon || "mdi:microphone",
     color: raw.color || null,
@@ -587,7 +587,7 @@ var LOOK_FIELDS = [
   { name: "color", selector: { ui_color: {} } }
 ];
 var LABELS = {
-  entity: "Door (go2rtc Talk)",
+  entity: "Speaker (go2rtc Talk)",
   url: "go2rtc address, as this browser reaches it",
   stream: "go2rtc stream with the camera's speaker",
   name: "Name",
@@ -752,10 +752,10 @@ function playIncoming(host, stream) {
 }
 
 // src/nodes/view/describe-busy.js
-function describeBusy(doorState, go2rtcBusy) {
-  if (doorState.busy) {
-    const who = doorState.from || "Someone";
-    return doorState.kind === "phrase" ? `${who} is sending a phrase` : `${who} is talking`;
+function describeBusy(speakerState, go2rtcBusy) {
+  if (speakerState.busy) {
+    const who = speakerState.from || "Someone";
+    return speakerState.kind === "phrase" ? `${who} is sending a phrase` : `${who} is talking`;
   }
   return go2rtcBusy ? "Someone is talking" : null;
 }
@@ -789,7 +789,7 @@ var ACTIVE_COLOR = "var(--state-active-color, var(--amber-color))";
 var DISABLED_COLOR = "var(--disabled-color)";
 
 // src/nodes/view/pick-talk-view.js
-function pickTalkView({ session, doorState, go2rtcBusy, config, now }) {
+function pickTalkView({ session, speakerState, go2rtcBusy, config, now }) {
   const base = { icon: config.icon, primary: config.name, active: false, disabled: false };
   const idleColor = pickColor(config.color, IDLE_FALLBACK);
   if (session.state === "live") {
@@ -799,7 +799,7 @@ function pickTalkView({ session, doorState, go2rtcBusy, config, now }) {
   }
   if (session.state === "starting") return { ...base, secondary: "Connecting\u2026", color: ACTIVE_COLOR };
   if (session.state === "error") return { ...base, secondary: describeError(session.reason), color: idleColor };
-  const busy = describeBusy(doorState, go2rtcBusy);
+  const busy = describeBusy(speakerState, go2rtcBusy);
   if (busy) return { ...base, icon: "mdi:microphone-off", secondary: busy, color: DISABLED_COLOR, disabled: true };
   return { ...base, secondary: config.press === "hold" ? "Hold to talk" : "Tap to talk", color: idleColor };
 }
@@ -810,12 +810,12 @@ function formatElapsed(ms) {
 
 // src/talk-card.js
 var TICK_MS = 1e3;
-var Go2rtcTalkCard = class extends DoorTileCard {
+var Go2rtcTalkCard = class extends SpeakerTileCard {
   static getConfigForm() {
     return TALK_FORM;
   }
   static getStubConfig(hass) {
-    return { entity: firstDoorEntity(hass) || "" };
+    return { entity: firstSpeakerEntity(hass) || "" };
   }
   readConfig(raw) {
     return readTalkConfig(raw);
@@ -861,7 +861,7 @@ var Go2rtcTalkCard = class extends DoorTileCard {
     this._ticker = on ? setInterval(() => this._render(), TICK_MS) : null;
   }
 };
-function firstDoorEntity(hass) {
+function firstSpeakerEntity(hass) {
   return Object.values(hass?.entities || {}).find((e) => e.platform === "go2rtc_talk" && e.entity_id.startsWith("binary_sensor."))?.entity_id;
 }
 
@@ -870,7 +870,7 @@ function readPhraseConfig(raw) {
   if (!raw.message) throw new Error("Set `message`: the words to speak.");
   if (!raw.tts_engine) throw new Error("Set `tts_engine`: a text-to-speech entity, e.g. tts.example.");
   return {
-    ...readDoorConfig(raw),
+    ...readSpeakerConfig(raw),
     name: raw.name || raw.message,
     icon: raw.icon || "mdi:account-voice",
     color: raw.color || null,
@@ -994,13 +994,13 @@ async function clipToTrack(bytes, AudioCtx = globalThis.AudioContext || globalTh
 }
 
 // src/nodes/view/pick-phrase-view.js
-function pickPhraseView({ session, doorState, go2rtcBusy, config }) {
+function pickPhraseView({ session, speakerState, go2rtcBusy, config }) {
   const base = { icon: config.icon, primary: config.name, active: false, disabled: false };
   const idleColor = pickColor(config.color, IDLE_FALLBACK);
   if (session.state === "speaking") return { ...base, secondary: "Speaking\u2026", color: ACTIVE_COLOR, active: true };
   if (session.state === "starting") return { ...base, secondary: "Getting ready\u2026", color: ACTIVE_COLOR, disabled: true };
   if (session.state === "error") return { ...base, secondary: describeError(session.reason), color: idleColor };
-  const busy = describeBusy(doorState, go2rtcBusy);
+  const busy = describeBusy(speakerState, go2rtcBusy);
   if (busy) return { ...base, secondary: busy, color: DISABLED_COLOR, disabled: true };
   return { ...base, secondary: config.label, color: idleColor };
 }
@@ -1016,13 +1016,13 @@ function fireAction(element, actionConfig) {
 }
 
 // src/phrase-card.js
-var Go2rtcPhraseCard = class extends DoorTileCard {
+var Go2rtcPhraseCard = class extends SpeakerTileCard {
   static getConfigForm() {
     return PHRASE_FORM;
   }
   static getStubConfig(hass) {
     const engine = Object.keys(hass?.states || {}).find((id) => id.startsWith("tts.")) || "";
-    return { entity: firstDoorEntity(hass) || "", message: "Hello! Someone will be with you shortly.", tts_engine: engine };
+    return { entity: firstSpeakerEntity(hass) || "", message: "Hello! Someone will be with you shortly.", tts_engine: engine };
   }
   readConfig(raw) {
     return readPhraseConfig(raw);

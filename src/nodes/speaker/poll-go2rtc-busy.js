@@ -1,5 +1,5 @@
 /**
- * poll-go2rtc-busy: for doors set up without the integration, asks go2rtc whether someone is
+ * poll-go2rtc-busy: for speakers set up without the integration, asks go2rtc whether someone is
  * already sending sound to the stream. A talker is a connection that carries audio only (a
  * viewer always has video too).
  * In:  streamsUrl (from go2rtc-urls), fetch (injectable for tests)
