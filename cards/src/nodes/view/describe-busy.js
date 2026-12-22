@@ -1,5 +1,5 @@
 /**
- * describe-busy: the words for "someone else has the speaker", shared by both cards.
+ * describe-busy: the words for "someone else has the speaker", shared by all the cards.
  * In:  speaker state (read-speaker-state) and whether go2rtc reports a talker (standalone speakers)
  * Out: string | null (null when the speaker is free)
  */

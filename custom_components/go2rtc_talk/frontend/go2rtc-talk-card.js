@@ -602,7 +602,11 @@ var LABELS = {
   tts_engine: "Text-to-speech",
   language: "Language (optional)",
   label: "Second line",
-  after_action: "Then do"
+  after_action: "Then do",
+  title: "Pop-up heading",
+  placeholder: "Hint in the empty box",
+  send_label: "Send button",
+  max_length: "Longest message (characters)"
 };
 var computeLabel = (field) => LABELS[field.name] || field.name;
 var TALK_FORM = {
@@ -636,6 +640,27 @@ var PHRASE_FORM = {
     ...LOOK_FIELDS,
     { name: "label", selector: { text: {} } },
     { name: "after_action", selector: { ui_action: {} } }
+  ],
+  computeLabel
+};
+var REPLY_FORM = {
+  schema: [
+    ...SPEAKER_FIELDS,
+    { name: "tts_engine", required: true, selector: { entity: { filter: { domain: "tts" } } } },
+    { name: "language", selector: { text: {} } },
+    ...LOOK_FIELDS,
+    { name: "label", selector: { text: {} } },
+    {
+      name: "",
+      type: "expandable",
+      title: "Pop-up",
+      schema: [
+        { name: "title", selector: { text: {} } },
+        { name: "placeholder", selector: { text: {} } },
+        { name: "send_label", selector: { text: {} } },
+        { name: "max_length", selector: { number: { min: 10, max: 1e3, step: 10, mode: "box" } } }
+      ]
+    }
   ],
   computeLabel
 };
@@ -1052,11 +1077,231 @@ var Go2rtcPhraseCard = class extends SpeakerTileCard {
   }
 };
 
+// src/nodes/config/read-reply-config.js
+var DEFAULT_MAX_LENGTH = 200;
+function readReplyConfig(raw) {
+  if (!raw.tts_engine) throw new Error("Set `tts_engine`: a text-to-speech entity, e.g. tts.example.");
+  const name = raw.name || "Write Reply";
+  const maxLength = Number.isFinite(Number(raw.max_length)) && Number(raw.max_length) > 0 ? Math.round(Number(raw.max_length)) : DEFAULT_MAX_LENGTH;
+  return {
+    ...readSpeakerConfig(raw),
+    name,
+    icon: raw.icon || "mdi:message-text-outline",
+    color: raw.color || null,
+    label: raw.label || "Type a message",
+    dialog: {
+      title: raw.title || name,
+      placeholder: raw.placeholder || "What should the speaker say?",
+      sendLabel: raw.send_label || "Send",
+      maxLength
+    },
+    voice: {
+      engine: raw.tts_engine,
+      language: raw.language || null,
+      options: raw.tts_options || {}
+    }
+  };
+}
+
+// src/nodes/dialog/clean-reply-text.js
+function cleanReplyText(raw, maxLength) {
+  const text = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, maxLength).trim();
+  return text || null;
+}
+
+// src/nodes/dialog/dialog-styles.js
+var DIALOG_STYLES = `
+  dialog.reply {
+    box-sizing: border-box;
+    width: min(560px, calc(100vw - 32px));
+    max-width: none;
+    /* Near the top, so the on-screen keyboard never covers the box. */
+    margin: max(16px, 8vh) auto auto;
+    padding: 24px 24px 16px;
+    border: none;
+    border-radius: var(--ha-dialog-border-radius, var(--ha-border-radius-3xl, 24px));
+    background: var(--ha-dialog-surface-background, var(--card-background-color, var(--primary-background-color)));
+    color: var(--primary-text-color);
+    font-family: var(--ha-font-family-body, inherit);
+    box-shadow: var(--ha-dialog-box-shadow, 0 8px 32px rgba(0, 0, 0, 0.4));
+  }
+  dialog.reply::backdrop { background: var(--ha-dialog-scrim-color, rgba(0, 0, 0, 0.6)); }
+  dialog.reply form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+  dialog.reply .head { display: flex; align-items: center; gap: 8px; }
+  dialog.reply h2 {
+    flex: 1; margin: 0;
+    font-size: var(--ha-font-size-xl, 22px);
+    font-weight: var(--ha-font-weight-normal, 400);
+    line-height: var(--ha-line-height-condensed, 28px);
+  }
+  dialog.reply .close {
+    display: flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; padding: 0; border: none; border-radius: 50%;
+    background: none; color: var(--secondary-text-color); cursor: pointer;
+  }
+  dialog.reply .close:hover { background: var(--secondary-background-color); }
+  dialog.reply input {
+    box-sizing: border-box; width: 100%;
+    padding: 14px 16px;
+    border: 1px solid var(--outline-color, var(--divider-color));
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: var(--input-fill-color, var(--secondary-background-color));
+    color: var(--primary-text-color);
+    font: inherit; font-size: var(--ha-font-size-l, 16px);
+    outline: none;
+  }
+  dialog.reply input:focus { border-color: var(--primary-color); box-shadow: inset 0 0 0 1px var(--primary-color); }
+  dialog.reply .count { margin-top: -10px; text-align: right; font-size: var(--ha-font-size-s, 12px); color: var(--secondary-text-color); }
+  dialog.reply .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  dialog.reply .actions button {
+    min-width: 72px; padding: 10px 16px; border: none;
+    border-radius: var(--ha-border-radius-pill, 9999px);
+    font: inherit; font-weight: var(--ha-font-weight-medium, 500);
+    cursor: pointer;
+  }
+  dialog.reply .cancel { background: none; color: var(--primary-color); }
+  dialog.reply .send { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  dialog.reply .send:disabled { opacity: 0.38; cursor: default; }
+`;
+
+// src/nodes/dialog/reply-dialog.js
+var nextId = 0;
+function outside(dialog, event) {
+  const box = dialog.getBoundingClientRect();
+  return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+}
+function buildDialog(host, { title, placeholder, sendLabel, maxLength }) {
+  if (!host.querySelector("style[data-reply-dialog]")) {
+    const style = document.createElement("style");
+    style.dataset.replyDialog = "";
+    style.textContent = DIALOG_STYLES;
+    host.appendChild(style);
+  }
+  const id = `reply-title-${nextId++}`;
+  const dialog = document.createElement("dialog");
+  dialog.className = "reply";
+  dialog.setAttribute("aria-labelledby", id);
+  dialog.innerHTML = `
+    <form method="dialog">
+      <div class="head">
+        <h2 id="${id}"></h2>
+        <button type="button" class="close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button>
+      </div>
+      <input type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" spellcheck="true">
+      <div class="count"></div>
+      <div class="actions">
+        <button type="button" class="cancel">Cancel</button>
+        <button type="submit" class="send" disabled></button>
+      </div>
+    </form>`;
+  dialog.querySelector("h2").textContent = title;
+  dialog.querySelector(".send").textContent = sendLabel;
+  const input = dialog.querySelector("input");
+  input.placeholder = placeholder;
+  input.maxLength = maxLength;
+  host.appendChild(dialog);
+  return {
+    dialog,
+    form: dialog.querySelector("form"),
+    input,
+    count: dialog.querySelector(".count"),
+    send: dialog.querySelector(".send"),
+    cancel: dialog.querySelector(".cancel"),
+    close: dialog.querySelector(".close")
+  };
+}
+function openReplyDialog(host, options) {
+  const parts = buildDialog(host, options);
+  let settle;
+  const result = new Promise((resolve) => {
+    settle = resolve;
+  });
+  let done = false;
+  const finish = (text) => {
+    if (done) return;
+    done = true;
+    parts.input.blur();
+    if (parts.dialog.open) parts.dialog.close();
+    parts.dialog.remove();
+    settle(text);
+  };
+  const refresh = () => {
+    const text = cleanReplyText(parts.input.value, options.maxLength);
+    parts.send.disabled = !text;
+    parts.count.textContent = `${parts.input.value.length} / ${options.maxLength}`;
+  };
+  parts.input.addEventListener("input", refresh);
+  parts.form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = cleanReplyText(parts.input.value, options.maxLength);
+    if (text) finish(text);
+  });
+  parts.cancel.addEventListener("click", () => finish(null));
+  parts.close.addEventListener("click", () => finish(null));
+  parts.dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    finish(null);
+  });
+  parts.dialog.addEventListener("click", (e) => {
+    if (e.target === parts.dialog && outside(parts.dialog, e)) finish(null);
+  });
+  parts.dialog.addEventListener("close", () => finish(null));
+  refresh();
+  parts.dialog.showModal();
+  parts.input.focus();
+  return { result, close: () => finish(null) };
+}
+
+// src/reply-card.js
+var Go2rtcReplyCard = class extends SpeakerTileCard {
+  static getConfigForm() {
+    return REPLY_FORM;
+  }
+  static getStubConfig(hass) {
+    const engine = Object.keys(hass?.states || {}).find((id) => id.startsWith("tts.")) || "";
+    return { entity: firstSpeakerEntity(hass) || "", tts_engine: engine };
+  }
+  readConfig(raw) {
+    return readReplyConfig(raw);
+  }
+  createSession() {
+    return createPhraseSession({
+      startTurn: () => this.startTurn("phrase"),
+      loadClip: async () => clipToTrack(await fetchTtsClip(this.hassObject, { ...this.config.voice, message: this._text })),
+      onChange: () => this.sessionChanged()
+    });
+  }
+  pickView(state) {
+    return pickPhraseView(state);
+  }
+  pressHandlers() {
+    return { mode: "tap", onToggle: () => this._askAndSend() };
+  }
+  sessionBusy() {
+    const state = this._session?.get().state;
+    return state === "starting" || state === "speaking";
+  }
+  disconnectedCallback() {
+    this._dialog?.close();
+    super.disconnectedCallback();
+  }
+  async _askAndSend() {
+    if (this._dialog) return;
+    this._dialog = openReplyDialog(this.shadowRoot, this.config.dialog);
+    const text = await this._dialog.result;
+    this._dialog = null;
+    if (!text || !this._session) return;
+    this._text = text;
+    await this._session.run();
+  }
+};
+
 // src/go2rtc-talk-card.js
 var VERSION = "0.3.0";
 var CARDS = [
   { type: "go2rtc-talk-card", element: Go2rtcTalkCard, name: "go2rtc Talk", description: "Talk to a camera's speaker through go2rtc." },
-  { type: "go2rtc-phrase-card", element: Go2rtcPhraseCard, name: "go2rtc Phrase", description: "Speak a text-to-speech phrase through a camera's speaker." }
+  { type: "go2rtc-phrase-card", element: Go2rtcPhraseCard, name: "go2rtc Phrase", description: "Speak a text-to-speech phrase through a camera's speaker." },
+  { type: "go2rtc-reply-card", element: Go2rtcReplyCard, name: "go2rtc Reply", description: "Type a message and have a camera's speaker say it." }
 ];
 for (const card of CARDS) {
   if (!customElements.get(card.type)) customElements.define(card.type, card.element);

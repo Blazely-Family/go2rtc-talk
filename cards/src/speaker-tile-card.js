@@ -1,5 +1,5 @@
 /**
- * speaker-tile-card: what both cards have in common, as a base class. It
+ * speaker-tile-card: what all the cards have in common, as a base class. It
  *   - reads the speaker settings and finds the speaker (resolve-speaker) once Home Assistant is ready,
  *   - follows who has the camera's speaker (read-speaker-state, or watch-go2rtc-busy without the
  *     integration),

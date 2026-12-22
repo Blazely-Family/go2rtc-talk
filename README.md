@@ -6,11 +6,12 @@ One install gives you:
 
 - **Talk card** (`custom:go2rtc-talk-card`): a live call with the camera. Tap to start and tap to stop. Your microphone goes to the camera's speaker, and the camera's sound comes back on the same line and plays on *this screen only*, for as long as the call lasts. It can also be set to hold-to-talk (walkie-talkie).
 - **Phrase card** (`custom:go2rtc-phrase-card`): a quick-reply tile. A tap speaks a text-to-speech phrase through the same speaker, then optionally runs an action (for example, opening a gate after "Come in").
+- **Reply card** (`custom:go2rtc-reply-card`): a "write a reply" tile. A tap opens a pop-up on this screen only; whatever you type there is spoken by the camera's speaker. Enter sends (there is a Send button too, for keyboards without one), and Cancel, the close button, Escape or a tap outside closes it without sending.
 - **The go2rtc Talk integration**: each camera speaker becomes a device that knows who is using it. Only one screen can use a speaker at a time, and every other screen shows who it is ("Kitchen is talking", "Office is sending a phrase") and greys out until it is free.
 
-The integration serves both cards to your dashboards itself, so there is no dashboard resource to add, and the cards always match the integration's version.
+The integration serves the cards to your dashboards itself, so there is no dashboard resource to add, and the cards always match the integration's version.
 
-Both cards look like Home Assistant tile cards. Pictures stay with whatever camera card you already use, so adding a Talk button never replaces or reloads your camera view. Because a call brings its own sound, that camera card can stay muted: a screen that merely shows the camera is silent, and only the screen in a call plays what the camera hears.
+All the cards look like Home Assistant tile cards. Pictures stay with whatever camera card you already use, so adding a Talk button never replaces or reloads your camera view. Because a call brings its own sound, that camera card can stay muted: a screen that merely shows the camera is silent, and only the screen in a call plays what the camera hears.
 
 ## How it works
 
@@ -98,21 +99,30 @@ after_action:
   perform_action: script.example_after_greeting
 ```
 
+```yaml
+type: custom:go2rtc-reply-card
+entity: binary_sensor.front_door_speaker_talking
+tts_engine: tts.example_voice
+```
+
 | option | card | default | what it does |
 |---|---|---|---|
-| `entity` | both | | the speaker's **Talking** entity from the go2rtc Talk integration |
-| `url`, `stream` | both | | instead of `entity`: go2rtc's address as the *browser* reaches it, and the stream to talk to |
-| `name`, `icon`, `color` | both | Talk / `mdi:microphone` | how the tile looks; `color` takes Home Assistant colour names or any CSS colour |
-| `from` | both | the signed-in user's name | the name other screens see while this one has the speaker |
+| `entity` | all | | the speaker's **Talking** entity from the go2rtc Talk integration |
+| `url`, `stream` | all | | instead of `entity`: go2rtc's address as the *browser* reaches it, and the stream to talk to |
+| `name`, `icon`, `color` | all | Talk / `mdi:microphone`; Reply / `mdi:message-text-outline` | how the tile looks; `color` takes Home Assistant colour names or any CSS colour |
+| `from` | all | the signed-in user's name | the name other screens see while this one has the speaker |
 | `press` | Talk | `tap` | `tap`: tap to start, tap to stop (two-way). `hold`: talk while held |
 | `listen` | Talk | `true` | bring the camera's sound back and play it here while talking; set `false` if another card on the page already plays it |
 | `noise_suppression` | Talk | `true` | ask the browser to clean background noise out of the mic; turn off if voices come out robotic (some tablets suppress too hard). Echo cancelling stays on either way |
 | `max_seconds` | Talk | `300` | a talk ends by itself after this long; `0` = never |
 | `message`, `tts_engine` | Phrase | | the words, and the text-to-speech entity that says them |
-| `language`, `tts_options` | Phrase | | passed to the TTS engine |
-| `label` | Phrase | `Send` | the tile's second line when idle |
+| `tts_engine` | Reply | | the text-to-speech entity that says what was typed |
+| `language`, `tts_options` | Phrase, Reply | | passed to the TTS engine |
+| `label` | Phrase, Reply | `Send`; Reply: `Type a message` | the tile's second line when idle |
 | `after_action` | Phrase | | any Home Assistant action, run once the phrase has played |
-| `ice_servers` | both | none | WebRTC ICE servers, only needed when the screen and go2rtc are on networks that can't reach each other directly |
+| `title`, `placeholder`, `send_label` | Reply | the tile's name / a hint / `Send` | the pop-up's heading, the hint in the empty box, and the send button |
+| `max_length` | Reply | `200` | the longest message the box takes, in characters |
+| `ice_servers` | all | none | WebRTC ICE servers, only needed when the screen and go2rtc are on networks that can't reach each other directly |
 
 ### Theme variables
 
@@ -161,14 +171,15 @@ card ── go2rtc_talk.claim ──▶ binary_sensor.async_claim ──▶ spea
 
 ### The cards (`cards/`)
 
-The two card files only wire nodes together.
+The card files only wire nodes together.
 
 ```
-src/go2rtc-talk-card.js      entry: registers both cards
-src/speaker-tile-card.js     what both cards share: find the speaker, follow who has it,
+src/go2rtc-talk-card.js      entry: registers the cards
+src/speaker-tile-card.js     what the cards share: find the speaker, follow who has it,
                              draw the tile, wire presses, stop when the card leaves the screen
 src/talk-card.js             Talk card: voice session + the clock on the tile
 src/phrase-card.js           Phrase card: phrase session + follow-up action
+src/reply-card.js            Reply card: reply-dialog, then a phrase session that says the typed text
 
 press ──▶ session ──▶ take-turn ──▶ claim-turn  (who gets the speaker)
               │              └────▶ talk-line ──▶ go2rtc-signal   (the WebRTC line)
@@ -180,7 +191,7 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 
 | folder | files | job |
 |---|---|---|
-| `nodes/config/` | read-speaker-config, read-talk-config, read-phrase-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
+| `nodes/config/` | read-speaker-config, read-talk-config, read-phrase-config, read-reply-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
 | `nodes/speaker/` | go2rtc-urls, resolve-speaker, read-speaker-state, claim-turn, poll-go2rtc-busy, watch-go2rtc-busy | which speaker, who has it, claiming and giving it back |
 | `nodes/line/` | go2rtc-signal, talk-line | the WebRTC connection to go2rtc (send, or send and receive for a call) |
 | `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track, play-incoming | sound: the microphone, a TTS clip turned into a track, and playing the camera's sound during a call |
@@ -188,6 +199,7 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 | `nodes/view/` | pick-talk-view, pick-phrase-view, describe-busy, describe-error, pick-color | what the tile says and what colour it is |
 | `nodes/render/` | render-tile, styles | drawing the tile |
 | `nodes/input/` | press-control | tap or hold, on touch, mouse and keyboard |
+| `nodes/dialog/` | reply-dialog, clean-reply-text, dialog-styles | the Reply card's pop-up (the browser's own modal, on this screen only) and tidying what was typed |
 | `nodes/ha/` | load-ha-elements, fire-action | Home Assistant's tile icon, and running a normal HA action |
 
 ## Develop

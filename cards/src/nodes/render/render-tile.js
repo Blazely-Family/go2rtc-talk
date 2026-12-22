@@ -1,5 +1,5 @@
 /**
- * render-tile: draws the one-row tile both cards use: Home Assistant's own tile icon, a name and
+ * render-tile: draws the one-row tile all the cards use: Home Assistant's own tile icon, a name and
  * a second line. Built once; update() only changes what differs, so nothing flickers.
  * The card's own ha-card is kept as-is so themes and card-mod still style it.
  * In:  create(shadowRoot, styles) ; update(parts, view, press)
