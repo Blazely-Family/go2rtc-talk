@@ -27,6 +27,17 @@ function makeSpeaker({ name, entityId, url, stream, canSay, config }) {
   };
 }
 
+// src/nodes/speaker/sibling-state.js
+function siblingState(hass, entityId, translationKey) {
+  const deviceId = hass?.entities?.[entityId]?.device_id;
+  if (!deviceId) return null;
+  const sibling = Object.values(hass.entities).find(
+    (e) => e.device_id === deviceId && e.translation_key === translationKey
+  );
+  const state = sibling && hass.states[sibling.entity_id]?.state;
+  return state && state !== "unknown" && state !== "unavailable" ? state : null;
+}
+
 // src/nodes/speaker/read-speaker-state.js
 var FROM_KEY = "talking_from";
 var KIND_KEY = "talk_type";
@@ -40,15 +51,6 @@ function readSpeakerState(hass, speaker) {
     from: siblingState(hass, speaker.entityId, FROM_KEY),
     kind: siblingState(hass, speaker.entityId, KIND_KEY)
   };
-}
-function siblingState(hass, entityId, translationKey) {
-  const deviceId = hass.entities?.[entityId]?.device_id;
-  if (!deviceId) return null;
-  const sibling = Object.values(hass.entities).find(
-    (e) => e.device_id === deviceId && e.translation_key === translationKey
-  );
-  const state = sibling && hass.states[sibling.entity_id]?.state;
-  return state && state !== "unknown" && state !== "unavailable" ? state : null;
 }
 
 // src/nodes/speaker/poll-go2rtc-busy.js
@@ -875,7 +877,7 @@ function createVoiceSession({ startTurn, openMic: openMic2, listen, maxMs, onCha
       return;
     }
     await turn.line.setTrack(mic.track);
-    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming) : () => {
+    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming, mic.track) : () => {
     };
     const unwatch = turn.line.onClosed(() => finish("lost"));
     const maxTimer = maxMs > 0 ? setTimeout(() => finish(), maxMs) : null;
@@ -941,11 +943,119 @@ function playIncoming(host, stream) {
   audio.srcObject = stream;
   host.appendChild(audio);
   audio.play().catch((err) => console.warn("[go2rtc-talk] incoming sound blocked:", err?.name || err));
-  return () => {
-    audio.pause();
-    audio.srcObject = null;
-    audio.remove();
+  return {
+    setVolume(volume) {
+      const wanted = Math.min(1, Math.max(0, volume));
+      audio.volume = wanted;
+      audio.muted = wanted < 1 && Math.abs(audio.volume - wanted) > 0.01;
+    },
+    stop() {
+      audio.pause();
+      audio.srcObject = null;
+      audio.remove();
+    }
   };
+}
+
+// src/nodes/audio/mic-level.js
+var FFT_SIZE = 1024;
+var SILENT_DB = -100;
+function micLevel(track, deps = {}) {
+  const { AudioContext: Ctx = globalThis.AudioContext || globalThis.webkitAudioContext, MediaStream: Stream = globalThis.MediaStream } = deps;
+  const ctx = new Ctx();
+  ctx.resume?.().catch(() => {
+  });
+  const source = ctx.createMediaStreamSource(new Stream([track]));
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = FFT_SIZE;
+  source.connect(analyser);
+  const samples = new Float32Array(FFT_SIZE);
+  return {
+    db() {
+      analyser.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const s of samples) sum += s * s;
+      const rms = Math.sqrt(sum / samples.length);
+      return rms > 0 ? Math.max(SILENT_DB, 20 * Math.log10(rms)) : SILENT_DB;
+    },
+    close() {
+      source.disconnect();
+      ctx.close?.().catch(() => {
+      });
+    }
+  };
+}
+
+// src/nodes/audio/detect-speech.js
+var CHECK_EVERY_MS = 20;
+function detectSpeech({ level, settings, onChange, everyMs = CHECK_EVERY_MS }, deps = {}) {
+  const { now = () => Date.now(), setInterval: every = globalThis.setInterval, clearInterval: cancel = globalThis.clearInterval } = deps;
+  let speaking = false;
+  let lastLoud = -Infinity;
+  const timer = every(() => {
+    const { holdMs, triggerDb } = settings();
+    const t = now();
+    if (level.db() >= triggerDb) lastLoud = t;
+    const next = t - lastLoud <= holdMs;
+    if (next !== speaking) {
+      speaking = next;
+      onChange(speaking);
+    }
+  }, everyMs);
+  return () => {
+    cancel(timer);
+    level.close();
+  };
+}
+
+// src/nodes/audio/duck-while-speaking.js
+function duckWhileSpeaking({ player, detect, settings }) {
+  const stopDetecting = detect((speaking) => {
+    const { on, level } = settings();
+    player.setVolume(speaking && on ? level : 1);
+  });
+  return () => {
+    stopDetecting();
+    player.setVolume(1);
+  };
+}
+
+// src/nodes/audio/hear-camera.js
+function hearCamera({ host, stream, micTrack, settings }) {
+  const player = playIncoming(host, stream);
+  let stopDucking = () => {
+  };
+  try {
+    const level = micLevel(micTrack);
+    stopDucking = duckWhileSpeaking({
+      player,
+      settings,
+      detect: (onChange) => detectSpeech({ level, settings, onChange })
+    });
+  } catch (err) {
+    console.warn("[go2rtc-talk] can't measure the mic, so no ducking:", err?.name || err);
+  }
+  return () => {
+    stopDucking();
+    player.stop();
+  };
+}
+
+// src/nodes/speaker/read-ducking.js
+var DUCK_DEFAULTS = { holdMs: 600, level: 0.1, triggerDb: -40 };
+function readDucking(hass, speaker) {
+  const id = speaker?.entityId;
+  if (!id) return { on: false, ...DUCK_DEFAULTS };
+  return {
+    on: siblingState(hass, id, "duck") === "on",
+    holdMs: numberOr(siblingState(hass, id, "duck_hold"), DUCK_DEFAULTS.holdMs),
+    level: numberOr(siblingState(hass, id, "duck_level"), DUCK_DEFAULTS.level * 100) / 100,
+    triggerDb: numberOr(siblingState(hass, id, "duck_trigger"), DUCK_DEFAULTS.triggerDb)
+  };
+}
+function numberOr(value, fallback) {
+  const n = Number(value);
+  return value !== null && Number.isFinite(n) ? n : fallback;
 }
 
 // src/nodes/view/describe-busy.js
@@ -1022,7 +1132,12 @@ var Go2rtcTalkCard = class extends SpeakerTileCard {
     return createVoiceSession({
       startTurn: () => this.startTurn("voice", { listen: this.config.listen }),
       openMic: () => openMic({ noiseSuppression: this.config.noiseSuppression }),
-      listen: (stream) => playIncoming(this.shadowRoot, stream),
+      listen: (stream, micTrack) => hearCamera({
+        host: this.shadowRoot,
+        stream,
+        micTrack,
+        settings: () => readDucking(this._hass, this._speaker)
+      }),
       maxMs: this.config.maxMs,
       onChange: (snapshot) => {
         this._tick(snapshot.state === "live");

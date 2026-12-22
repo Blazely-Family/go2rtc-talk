@@ -2,7 +2,7 @@
 
 Wiring only:
   config entry  = one go2rtc server (how HA reaches it, and how browsers reach it)
-  subentry      = one speaker (a go2rtc stream that can play sound on a camera speaker) -> a device with three entities
+  subentry      = one speaker (a go2rtc stream that can play sound on a camera speaker) -> a device: Talking, Talking from, Talk type, and the ducking settings
   services.py   = claim / release, called by the go2rtc Talk cards
   websocket.py  = go2rtc_talk/speaker, tells a card the go2rtc address and stream
   watchdog.py   = frees a speaker whose holder has gone
@@ -24,7 +24,7 @@ from .services import register_services
 from .speaker import Server, Speaker
 from .websocket import register_websocket
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 

@@ -6,6 +6,8 @@
  * Out: { known: bool (false when the speaker has no integration entity), busy: bool,
  *        from: string | null (who is talking), kind: "voice" | "phrase" | null }
  */
+import { siblingState } from "./sibling-state.js";
+
 const FROM_KEY = "talking_from";
 const KIND_KEY = "talk_type";
 
@@ -19,14 +21,4 @@ export function readSpeakerState(hass, speaker) {
     from: siblingState(hass, speaker.entityId, FROM_KEY),
     kind: siblingState(hass, speaker.entityId, KIND_KEY),
   };
-}
-
-function siblingState(hass, entityId, translationKey) {
-  const deviceId = hass.entities?.[entityId]?.device_id;
-  if (!deviceId) return null;
-  const sibling = Object.values(hass.entities).find(
-    (e) => e.device_id === deviceId && e.translation_key === translationKey,
-  );
-  const state = sibling && hass.states[sibling.entity_id]?.state;
-  return state && state !== "unknown" && state !== "unavailable" ? state : null;
 }

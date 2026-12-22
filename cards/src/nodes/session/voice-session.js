@@ -5,9 +5,9 @@
  * both are switched off the moment the talk ends. A talk also ends by itself after maxMs, or if
  * the line drops.
  * When the line brings the camera's sound back (a call), it plays from the moment the talk is live
- * until it ends.
+ * until it ends. listen also gets the mic track, so it can tell when you are speaking (ducking).
  * In:  { startTurn() -> Promise<turn> (take-turn bound to this speaker), openMic() -> Promise<mic>,
- *        listen(stream) -> stop() (play-incoming bound to the card), maxMs, onChange(snapshot) }
+ *        listen(stream, micTrack) -> stop() (hear-camera bound to the card), maxMs, onChange(snapshot) }
  * Out: { get(), begin(), end(), stop() (same as end; used when the card leaves the screen),
  *        dispose() }   snapshot = { state, reason?, startedAt? }
  */
@@ -35,7 +35,7 @@ export function createVoiceSession({ startTurn, openMic, listen, maxMs, onChange
     }
 
     await turn.line.setTrack(mic.track);
-    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming) : () => {};
+    const stopListening = turn.line.incoming && listen ? listen(turn.line.incoming, mic.track) : () => {};
     const unwatch = turn.line.onClosed(() => finish("lost"));
     const maxTimer = maxMs > 0 ? setTimeout(() => finish(), maxMs) : null;
     current = { turn, mic, maxTimer, unwatch, stopListening };

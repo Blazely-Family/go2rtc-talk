@@ -1,4 +1,6 @@
-"""entity: the base every speaker entity shares: its device, and redrawing when the turn changes.
+"""entity: the bases speaker entities share.
+  SpeakerDeviceEntity: the device and unique id, nothing else (the setting entities use this).
+  SpeakerEntity: also redraws whenever the turn changes (Talking, Talking from, Talk type).
 
 The device is the speaker; when the speaker names a camera, the device sits under the camera's device
 (via_device), so it shows up next to the camera it belongs to.
@@ -37,8 +39,8 @@ def _camera_device_identifier(hass: HomeAssistant, camera: str | None) -> tuple[
     return next(iter(device.identifiers), None) if device else None
 
 
-class SpeakerEntity(Entity):
-    """One fact about a speaker. Subclasses say which fact."""
+class SpeakerDeviceEntity(Entity):
+    """One entity on a speaker's device. key = its translation key and the end of its unique id."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -48,6 +50,10 @@ class SpeakerEntity(Entity):
         self._attr_translation_key = key
         self._attr_unique_id = f"{speaker.subentry_id}_{key}"
         self._attr_device_info = speaker_device_info(hass, speaker)
+
+
+class SpeakerEntity(SpeakerDeviceEntity):
+    """One fact about who holds a speaker. Subclasses say which fact."""
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self.speaker.turn.listen(self.async_write_ha_state))
