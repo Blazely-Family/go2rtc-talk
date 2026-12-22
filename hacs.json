@@ -1,6 +1,5 @@
 {
-  "name": "go2rtc Talk Card",
-  "filename": "go2rtc-talk-card.js",
-  "render_readme": true,
-  "homeassistant": "2025.1.0"
+  "name": "go2rtc Talk",
+  "homeassistant": "2026.1.0",
+  "render_readme": true
 }
