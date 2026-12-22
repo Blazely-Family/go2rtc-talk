@@ -29,3 +29,30 @@ release:
       required: true
       selector:
         text:
+say:
+  target:
+    entity:
+      integration: go2rtc_talk
+      domain: binary_sensor
+  fields:
+    message:
+      required: true
+      selector:
+        text:
+    tts_engine:
+      required: true
+      selector:
+        entity:
+          domain: tts
+    language:
+      selector:
+        text:
+    options:
+      selector:
+        object:
+    from:
+      selector:
+        text:
+    client_id:
+      selector:
+        text:

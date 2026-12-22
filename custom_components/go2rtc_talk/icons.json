@@ -10,6 +10,7 @@
   },
   "services": {
     "claim": { "service": "mdi:microphone" },
-    "release": { "service": "mdi:microphone-off" }
+    "release": { "service": "mdi:microphone-off" },
+    "say": { "service": "mdi:message-processing" }
   }
 }

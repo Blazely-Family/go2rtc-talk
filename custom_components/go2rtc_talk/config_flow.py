@@ -4,7 +4,8 @@
                       reach it (often a different address, e.g. through a reverse proxy).
   Reconfigure      -> change those addresses.
   Add speaker      -> a subentry: a name, the go2rtc stream with the speaker, and optionally the
-                      camera it belongs to. Reconfigure a speaker to change them.
+                      camera it belongs to and the camera's speaker as a media player (lets
+                      spoken text go through Home Assistant). Reconfigure a speaker to change them.
 Each step checks go2rtc answers (and that the stream exists) before saving.
 """
 
@@ -26,7 +27,15 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_BROWSER_URL, CONF_CAMERA, CONF_SERVER_URL, CONF_STREAM, DOMAIN, SUBENTRY_SPEAKER
+from .const import (
+    CONF_BROWSER_URL,
+    CONF_CAMERA,
+    CONF_MEDIA_PLAYER,
+    CONF_SERVER_URL,
+    CONF_STREAM,
+    DOMAIN,
+    SUBENTRY_SPEAKER,
+)
 
 URL = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL))
 
@@ -89,12 +98,16 @@ class SpeakerSubentryFlow(ConfigSubentryFlow):
 
     def _schema(self, defaults: dict[str, Any]) -> vol.Schema:
         camera = {"suggested_value": defaults.get(CONF_CAMERA)}
+        media_player = {"suggested_value": defaults.get(CONF_MEDIA_PLAYER)}
         return vol.Schema(
             {
                 vol.Required(CONF_NAME, default=defaults.get(CONF_NAME, "")): str,
                 vol.Required(CONF_STREAM, default=defaults.get(CONF_STREAM, "")): str,
                 vol.Optional(CONF_CAMERA, description=camera): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain="camera")
+                ),
+                vol.Optional(CONF_MEDIA_PLAYER, description=media_player): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="media_player")
                 ),
             }
         )
@@ -110,8 +123,9 @@ class SpeakerSubentryFlow(ConfigSubentryFlow):
     @staticmethod
     def _data(user_input: dict[str, Any]) -> dict[str, Any]:
         data = {CONF_STREAM: user_input[CONF_STREAM]}
-        if user_input.get(CONF_CAMERA):
-            data[CONF_CAMERA] = user_input[CONF_CAMERA]
+        for optional in (CONF_CAMERA, CONF_MEDIA_PLAYER):
+            if user_input.get(optional):
+                data[optional] = user_input[optional]
         return data
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:

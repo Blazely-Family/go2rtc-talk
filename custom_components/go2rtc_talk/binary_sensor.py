@@ -1,19 +1,20 @@
 """binary_sensor: each speaker's "Talking" entity: on while someone holds the speaker.
 
-It is also the entity the cards are set up with and the target of the claim/release actions
+It is also the entity the cards are set up with and the target of the claim/release/say actions
 (see services.py), so its methods are the actions' entry points.
 """
 
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN, KIND_VOICE
 from .entity import SpeakerEntity
 from .models import TalkConfigEntry
+from .say import NoMediaPlayer, SayRequest, say
 from .speaker_turn import SpeakerBusy
 
 
@@ -38,11 +39,26 @@ class TalkingSensor(SpeakerEntity, BinarySensorEntity):
         try:
             self.speaker.claim(client_id, holder, kind)
         except SpeakerBusy as busy:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="busy",
-                translation_placeholders={"holder": busy.turn.holder, "speaker": self.speaker.name},
-            ) from busy
+            raise self._busy(busy) from busy
 
     async def async_release(self, client_id: str) -> None:
         self.speaker.release(client_id)
+
+    async def async_say(self, request: SayRequest, context: Context | None) -> None:
+        try:
+            await say(self.hass, self.speaker, request, context)
+        except SpeakerBusy as busy:
+            raise self._busy(busy) from busy
+        except NoMediaPlayer as missing:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_media_player",
+                translation_placeholders={"speaker": self.speaker.name},
+            ) from missing
+
+    def _busy(self, busy: SpeakerBusy) -> ServiceValidationError:
+        return ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="busy",
+            translation_placeholders={"holder": busy.turn.holder, "speaker": self.speaker.name},
+        )

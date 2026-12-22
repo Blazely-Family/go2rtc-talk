@@ -45,10 +45,12 @@
           "data": {
             "name": "Name",
             "stream": "go2rtc stream",
-            "camera": "Camera (optional)"
+            "camera": "Camera (optional)",
+            "media_player": "Speaker media player (optional)"
           },
           "data_description": {
-            "camera": "The speaker's device is shown under this camera's device."
+            "camera": "The speaker's device is shown under this camera's device.",
+            "media_player": "The camera's own speaker as a media player. Set it and spoken messages go through Home Assistant, so they work from any screen. Live talk still uses go2rtc."
           }
         },
         "reconfigure": {
@@ -56,7 +58,11 @@
           "data": {
             "name": "Name",
             "stream": "go2rtc stream",
-            "camera": "Camera (optional)"
+            "camera": "Camera (optional)",
+            "media_player": "Speaker media player (optional)"
+          },
+          "data_description": {
+            "media_player": "The camera's own speaker as a media player. Set it and spoken messages go through Home Assistant, so they work from any screen. Live talk still uses go2rtc."
           }
         }
       },
@@ -82,7 +88,8 @@
     }
   },
   "exceptions": {
-    "busy": { "message": "Speaker busy: {holder} is using the {speaker} speaker." }
+    "busy": { "message": "Speaker busy: {holder} is using the {speaker} speaker." },
+    "no_media_player": { "message": "The {speaker} speaker has no media player set, so Home Assistant can't speak on it." }
   },
   "services": {
     "claim": {
@@ -99,6 +106,18 @@
       "description": "Gives a speaker back. Ignored unless the same client claimed it.",
       "fields": {
         "client_id": { "name": "Client ID", "description": "The ID used to claim it." }
+      }
+    },
+    "say": {
+      "name": "Say",
+      "description": "Speaks a message on a camera speaker through Home Assistant and waits until it has been spoken. Refused with \"busy\" while someone else has the speaker.",
+      "fields": {
+        "message": { "name": "Message", "description": "What to say." },
+        "tts_engine": { "name": "Text-to-speech", "description": "The text-to-speech entity that makes the voice." },
+        "language": { "name": "Language", "description": "Optional language for the voice." },
+        "options": { "name": "Voice options", "description": "Optional extra options for the text-to-speech engine." },
+        "from": { "name": "From", "description": "The name other screens show while this message plays." },
+        "client_id": { "name": "Client ID", "description": "Optional ID of the screen asking, so it can tell its own message from someone else's." }
       }
     }
   }

@@ -12,12 +12,13 @@ function go2rtcUrls(baseUrl, stream) {
 async function resolveSpeaker(hass, config) {
   if (config.entity) {
     const info = await hass.callWS({ type: "go2rtc_talk/speaker", entity_id: config.entity });
-    return makeSpeaker({ name: info.name, entityId: config.entity, url: info.url, stream: info.stream, config });
+    return makeSpeaker({ name: info.name, entityId: config.entity, url: info.url, stream: info.stream, canSay: !!info.say, config });
   }
-  return makeSpeaker({ name: config.stream, entityId: null, url: config.url, stream: config.stream, config });
+  return makeSpeaker({ name: config.stream, entityId: null, url: config.url, stream: config.stream, canSay: false, config });
 }
-function makeSpeaker({ name, entityId, url, stream, config }) {
+function makeSpeaker({ name, entityId, url, stream, canSay, config }) {
   return {
+    canSay,
     key: entityId || `${url}#${stream}`,
     name,
     entityId,
@@ -242,6 +243,177 @@ async function takeTurn({ claim, release, openLine }) {
   };
 }
 
+// src/nodes/session/session-state.js
+var ERROR_SHOW_MS = 4e3;
+function createSessionState(onChange, errorShowMs = ERROR_SHOW_MS) {
+  let snapshot = { state: "idle" };
+  let errorTimer = null;
+  function set(state, details = {}) {
+    clearTimeout(errorTimer);
+    snapshot = { state, ...details };
+    onChange?.(snapshot);
+  }
+  return {
+    get: () => snapshot,
+    set,
+    fail(reason) {
+      set("error", { reason });
+      errorTimer = setTimeout(() => set("idle"), errorShowMs);
+    },
+    dispose() {
+      clearTimeout(errorTimer);
+    }
+  };
+}
+
+// src/nodes/session/phrase-session.js
+function createPhraseSession({ startTurn, loadClip, onChange, afterSpoken }) {
+  const status = createSessionState(onChange);
+  let active = null;
+  async function run() {
+    if (!["idle", "error"].includes(status.get().state)) return;
+    status.set("starting");
+    const [turnResult, clipResult] = await Promise.allSettled([startTurn(), loadClip()]);
+    const turn = turnResult.value;
+    const clip = clipResult.value;
+    if (turnResult.status === "rejected" || clipResult.status === "rejected") {
+      clip?.stop();
+      await turn?.end();
+      status.fail((turnResult.reason || clipResult.reason)?.message || "failed");
+      return;
+    }
+    active = { turn, clip };
+    let spoken = false;
+    try {
+      await turn.line.setTrack(clip.track);
+      status.set("speaking");
+      await clip.play();
+      spoken = true;
+    } catch (err) {
+      console.warn("[go2rtc-talk] phrase playback failed:", err?.message || err);
+    }
+    clip.stop();
+    await turn.end();
+    active = null;
+    if (!spoken) {
+      status.fail("playback failed");
+      return;
+    }
+    status.set("idle");
+    if (!stopped) afterSpoken?.();
+  }
+  let stopped = false;
+  async function stop() {
+    if (!active) return;
+    stopped = true;
+    active.clip.stop();
+  }
+  return {
+    get: status.get,
+    run: () => {
+      stopped = false;
+      return run();
+    },
+    stop,
+    async dispose() {
+      await stop();
+      status.dispose();
+    }
+  };
+}
+
+// src/nodes/session/say-session.js
+function createSaySession({ say, onChange, afterSpoken }) {
+  const status = createSessionState(onChange);
+  async function run() {
+    if (!["idle", "error"].includes(status.get().state)) return;
+    status.set("speaking");
+    try {
+      await say();
+    } catch (err) {
+      status.fail(err?.message || "say failed");
+      return;
+    }
+    status.set("idle");
+    afterSpoken?.();
+  }
+  return {
+    get: status.get,
+    run,
+    async stop() {
+    },
+    dispose() {
+      status.dispose();
+    }
+  };
+}
+
+// src/nodes/speaker/say-through-ha.js
+async function sayThroughHa(hass, speaker, { clientId, from }, phrase) {
+  const data = { message: phrase.message, tts_engine: phrase.engine, from, client_id: clientId };
+  if (phrase.language) data.language = phrase.language;
+  if (phrase.options && Object.keys(phrase.options).length) data.options = phrase.options;
+  try {
+    await hass.callService("go2rtc_talk", "say", data, { entity_id: speaker.entityId });
+  } catch (err) {
+    const why = String(err?.translation_key || err?.message || err);
+    console.warn("[go2rtc-talk] say failed:", why);
+    throw new Error(why.includes("busy") ? "busy" : "say failed");
+  }
+}
+
+// src/nodes/audio/fetch-tts-clip.js
+function ttsMediaId({ engine, message, language, options }) {
+  const params = new URLSearchParams({ message });
+  if (language) params.set("language", language);
+  for (const [key, value] of Object.entries(options || {})) params.set(key, String(value));
+  return `media-source://tts/${engine}?${params.toString()}`;
+}
+async function fetchTtsClip(hass, phrase, fetchFn = globalThis.fetch) {
+  try {
+    const resolved = await hass.callWS({ type: "media_source/resolve_media", media_content_id: ttsMediaId(phrase) });
+    const res = await fetchFn(hass.hassUrl(resolved.url));
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.arrayBuffer();
+  } catch (err) {
+    console.warn("[go2rtc-talk] tts clip failed:", err?.message || err);
+    throw new Error("tts failed");
+  }
+}
+
+// src/nodes/audio/clip-to-track.js
+var TAIL_MS = 300;
+async function clipToTrack(bytes, AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext) {
+  const ctx = new AudioCtx();
+  const buffer = await ctx.decodeAudioData(bytes);
+  const destination = ctx.createMediaStreamDestination();
+  const [track] = destination.stream.getAudioTracks();
+  let source = null;
+  return {
+    track,
+    async play() {
+      await ctx.resume();
+      source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(destination);
+      await new Promise((resolve) => {
+        source.onended = resolve;
+        source.start();
+      });
+      await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
+    },
+    stop() {
+      try {
+        source?.stop();
+      } catch {
+      }
+      track.stop();
+      ctx.close().catch(() => {
+      });
+    }
+  };
+}
+
 // src/nodes/render/render-tile.js
 function createTile(root, styles) {
   root.innerHTML = `
@@ -435,11 +607,26 @@ var SpeakerTileCard = class extends HTMLElement {
    *  listen: also bring the camera's sound back on the same line (a call). */
   startTurn(kind, { listen = false } = {}) {
     const speaker = this._speaker;
-    const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
+    const who = { ...this._who(), kind };
     return takeTurn({
       claim: () => claimTurn(this._hass, speaker, who),
       release: () => releaseTurn(this._hass, speaker, who),
       openLine: () => openTalkLine({ wsUrl: speaker.wsUrl, iceServers: speaker.iceServers, listen })
+    });
+  }
+  /** A session that speaks text. phrase() -> { engine, message, language?, options? } is read at
+   *  each press (the Reply card's text changes every time); afterSpoken runs once it has played. */
+  createSpokenSession({ phrase, afterSpoken }) {
+    const speaker = this._speaker;
+    const onChange = () => this.sessionChanged();
+    if (speaker.canSay) {
+      return createSaySession({ say: () => sayThroughHa(this._hass, speaker, this._who(), phrase()), onChange, afterSpoken });
+    }
+    return createPhraseSession({
+      startTurn: () => this.startTurn("phrase"),
+      loadClip: async () => clipToTrack(await fetchTtsClip(this._hass, phrase())),
+      onChange,
+      afterSpoken
     });
   }
   /** Ends whatever this card is doing with the speaker; the card stays ready for the next press. */
@@ -457,6 +644,9 @@ var SpeakerTileCard = class extends HTMLElement {
     return this._config;
   }
   // ---- internals -------------------------------------------------------------------------
+  _who() {
+    return { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel" };
+  }
   async _resolveSpeaker() {
     if (!this._hass || !this._config) return;
     this._resolving = true;
@@ -665,29 +855,6 @@ var REPLY_FORM = {
   computeLabel
 };
 
-// src/nodes/session/session-state.js
-var ERROR_SHOW_MS = 4e3;
-function createSessionState(onChange, errorShowMs = ERROR_SHOW_MS) {
-  let snapshot = { state: "idle" };
-  let errorTimer = null;
-  function set(state, details = {}) {
-    clearTimeout(errorTimer);
-    snapshot = { state, ...details };
-    onChange?.(snapshot);
-  }
-  return {
-    get: () => snapshot,
-    set,
-    fail(reason) {
-      set("error", { reason });
-      errorTimer = setTimeout(() => set("idle"), errorShowMs);
-    },
-    dispose() {
-      clearTimeout(errorTimer);
-    }
-  };
-}
-
 // src/nodes/session/voice-session.js
 function createVoiceSession({ startTurn, openMic: openMic2, listen, maxMs, onChange }) {
   const status = createSessionState(onChange);
@@ -799,7 +966,8 @@ var WORDS = {
   "claim failed": "Couldn't reach Home Assistant",
   lost: "Connection lost",
   "tts failed": "Couldn't make the speech",
-  "playback failed": "Couldn't play the speech"
+  "playback failed": "Couldn't play the speech",
+  "say failed": "Couldn't play the speech"
 };
 function describeError(reason) {
   return WORDS[reason] || "Something went wrong";
@@ -915,114 +1083,6 @@ function readPhraseConfig(raw) {
   };
 }
 
-// src/nodes/session/phrase-session.js
-function createPhraseSession({ startTurn, loadClip, onChange, afterSpoken }) {
-  const status = createSessionState(onChange);
-  let active = null;
-  async function run() {
-    if (!["idle", "error"].includes(status.get().state)) return;
-    status.set("starting");
-    const [turnResult, clipResult] = await Promise.allSettled([startTurn(), loadClip()]);
-    const turn = turnResult.value;
-    const clip = clipResult.value;
-    if (turnResult.status === "rejected" || clipResult.status === "rejected") {
-      clip?.stop();
-      await turn?.end();
-      status.fail((turnResult.reason || clipResult.reason)?.message || "failed");
-      return;
-    }
-    active = { turn, clip };
-    let spoken = false;
-    try {
-      await turn.line.setTrack(clip.track);
-      status.set("speaking");
-      await clip.play();
-      spoken = true;
-    } catch (err) {
-      console.warn("[go2rtc-talk] phrase playback failed:", err?.message || err);
-    }
-    clip.stop();
-    await turn.end();
-    active = null;
-    if (!spoken) {
-      status.fail("playback failed");
-      return;
-    }
-    status.set("idle");
-    if (!stopped) afterSpoken?.();
-  }
-  let stopped = false;
-  async function stop() {
-    if (!active) return;
-    stopped = true;
-    active.clip.stop();
-  }
-  return {
-    get: status.get,
-    run: () => {
-      stopped = false;
-      return run();
-    },
-    stop,
-    async dispose() {
-      await stop();
-      status.dispose();
-    }
-  };
-}
-
-// src/nodes/audio/fetch-tts-clip.js
-function ttsMediaId({ engine, message, language, options }) {
-  const params = new URLSearchParams({ message });
-  if (language) params.set("language", language);
-  for (const [key, value] of Object.entries(options || {})) params.set(key, String(value));
-  return `media-source://tts/${engine}?${params.toString()}`;
-}
-async function fetchTtsClip(hass, phrase, fetchFn = globalThis.fetch) {
-  try {
-    const resolved = await hass.callWS({ type: "media_source/resolve_media", media_content_id: ttsMediaId(phrase) });
-    const res = await fetchFn(hass.hassUrl(resolved.url));
-    if (!res.ok) throw new Error(String(res.status));
-    return await res.arrayBuffer();
-  } catch (err) {
-    console.warn("[go2rtc-talk] tts clip failed:", err?.message || err);
-    throw new Error("tts failed");
-  }
-}
-
-// src/nodes/audio/clip-to-track.js
-var TAIL_MS = 300;
-async function clipToTrack(bytes, AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext) {
-  const ctx = new AudioCtx();
-  const buffer = await ctx.decodeAudioData(bytes);
-  const destination = ctx.createMediaStreamDestination();
-  const [track] = destination.stream.getAudioTracks();
-  let source = null;
-  return {
-    track,
-    async play() {
-      await ctx.resume();
-      source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(destination);
-      await new Promise((resolve) => {
-        source.onended = resolve;
-        source.start();
-      });
-      await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
-    },
-    stop() {
-      try {
-        source?.stop();
-      } catch {
-      }
-      track.stop();
-      ctx.close().catch(() => {
-      });
-    }
-  };
-}
-
 // src/nodes/view/pick-phrase-view.js
 function pickPhraseView({ session, speakerState, go2rtcBusy, config }) {
   const base = { icon: config.icon, primary: config.name, active: false, disabled: false };
@@ -1058,10 +1118,8 @@ var Go2rtcPhraseCard = class extends SpeakerTileCard {
     return readPhraseConfig(raw);
   }
   createSession() {
-    return createPhraseSession({
-      startTurn: () => this.startTurn("phrase"),
-      loadClip: async () => clipToTrack(await fetchTtsClip(this.hassObject, this.config.phrase)),
-      onChange: () => this.sessionChanged(),
+    return this.createSpokenSession({
+      phrase: () => this.config.phrase,
       afterSpoken: () => fireAction(this, this.config.afterAction)
     });
   }
@@ -1265,11 +1323,7 @@ var Go2rtcReplyCard = class extends SpeakerTileCard {
     return readReplyConfig(raw);
   }
   createSession() {
-    return createPhraseSession({
-      startTurn: () => this.startTurn("phrase"),
-      loadClip: async () => clipToTrack(await fetchTtsClip(this.hassObject, { ...this.config.voice, message: this._text })),
-      onChange: () => this.sessionChanged()
-    });
+    return this.createSpokenSession({ phrase: () => ({ ...this.config.voice, message: this._text }) });
   }
   pickView(state) {
     return pickPhraseView(state);
