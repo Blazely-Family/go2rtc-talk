@@ -48,13 +48,17 @@ All the cards look like Home Assistant tile cards. Pictures stay with whatever c
 
 ## Speakers in Home Assistant
 
-Each **speaker** (a go2rtc stream whose source can play sound on a camera's speaker) becomes a device with three entities:
+Each **speaker** (a go2rtc stream whose source can play sound on a camera's speaker) becomes a device with these entities:
 
 | entity | example | state |
 |---|---|---|
 | Talking | `binary_sensor.front_door_speaker_talking` | on while someone has the speaker |
 | Talking from | `sensor.front_door_speaker_talking_from` | the name of the screen or person who has it |
 | Talk type | `sensor.front_door_speaker_talk_type` | `voice` (live talk) or `phrase` (a spoken phrase) |
+| Duck camera sound | `switch.front_door_speaker_duck_camera_sound` | setting: turn the camera's sound down while you speak (see [Echo](#echo)) |
+| Duck hold | `number.front_door_speaker_duck_hold` | setting: how long the camera stays down after you stop speaking, in ms (default 600) |
+| Duck level | `number.front_door_speaker_duck_level` | setting: the camera's volume while ducked, in % (default 10; 0 mutes it) |
+| Duck trigger | `number.front_door_speaker_duck_trigger` | setting: how loud your microphone must be to count as speaking, in dB (default -40) |
 
 If you pick the speaker's camera when adding it, the speaker's device is shown under the camera's device.
 
@@ -137,7 +141,7 @@ tts_engine: tts.example_voice
 
 ### Echo
 
-In two-way mode, the camera's sound plays from the same device whose microphone is open. The card asks the browser for echo cancelling, which usually handles the screen's side. Whether the *camera* cancels its own speaker in its own microphone depends on the camera. If people hear themselves back, switch that card to `press: hold`.
+In two-way mode, the camera's sound plays from the same device whose microphone is open. The card asks the browser for echo cancelling, which usually handles the screen's side. Whether the *camera* cancels its own speaker in its own microphone depends on the camera. If people hear themselves back, turn on that speaker's **Duck camera sound**: while you speak, the Talk card turns the camera's sound down on your screen, and brings it back once you have been quiet for the **Duck hold** time. The camera's echo of your voice arrives a little late, so raise Duck hold until the tail of the echo is gone; raise **Duck trigger** if room noise keeps the camera turned down. The settings are read live, so you can tune them mid-talk. Safari on iPhone and iPad doesn't let a page change a player's volume, so there ducking mutes the camera instead. Or switch the card to `press: hold` for walkie-talkie style.
 
 Cards set up with `url` and `stream` instead of `entity` still work without any speaker set up: they ask go2rtc every few seconds whether someone is already sending sound, so busy still shows, but nobody's name is known.
 
@@ -158,9 +162,10 @@ Every file does one job and starts with a comment saying what it takes in and wh
 | `watchdog.py` | while a speaker is held, frees it once go2rtc shows the holder has gone |
 | `say.py` | speaks text on a speaker's media player through Home Assistant, holding the speaker until it has been spoken |
 | `go2rtc_talkers.py` | asks go2rtc how many talkers (audio-only connections) a stream has |
-| `entity.py` | the base for speaker entities: the device (under its camera) and updating on every change |
+| `entity.py` | the bases for speaker entities: the device (under its camera), and updating on every change of turn |
 | `binary_sensor.py` | Talking, which is also where the claim, release and say actions land |
 | `sensor.py` | Talking from, and Talk type |
+| `switch.py`, `number.py` | the ducking settings: Duck camera sound; Duck hold, level and trigger (kept through restarts) |
 | `services.py` | the claim, release and say actions |
 | `websocket.py` | `go2rtc_talk/speaker`, which tells a card the go2rtc address and stream, and whether text can go through Home Assistant |
 | `frontend.py` | serves the cards (`frontend/go2rtc-talk-card.js`, built from `cards/`) to every dashboard, tagged with the integration's version |
@@ -191,7 +196,9 @@ src/reply-card.js            Reply card: reply-dialog, then a spoken session tha
 
 press ──▶ session ──▶ take-turn ──▶ claim-turn  (who gets the speaker)
               │              └────▶ talk-line ──▶ go2rtc-signal   (the WebRTC line)
-              ├── voice:  open-mic, play-incoming (the camera's sound, during a call)
+              ├── voice:  open-mic, hear-camera (the camera's sound, during a call):
+              │             play-incoming + mic-level ──▶ detect-speech ──▶ duck-while-speaking
+              │             (settings: read-ducking, live)
               ├── phrase: fetch-tts-clip ──▶ clip-to-track
               └── say (speaker has a media player): say-through-ha, no line at all
 hass ──▶ read-speaker-state ─┐
@@ -201,9 +208,9 @@ go2rtc ──▶ watch-go2rtc-busy ─┴──▶ pick-*-view ──▶ render-
 | folder | files | job |
 |---|---|---|
 | `nodes/config/` | read-speaker-config, read-talk-config, read-phrase-config, read-reply-config, editor-schemas | card settings and defaults; the visual editor forms (Home Assistant draws them) |
-| `nodes/speaker/` | go2rtc-urls, resolve-speaker, read-speaker-state, claim-turn, say-through-ha, poll-go2rtc-busy, watch-go2rtc-busy | which speaker, who has it, claiming and giving it back, asking Home Assistant to speak |
+| `nodes/speaker/` | go2rtc-urls, resolve-speaker, read-speaker-state, sibling-state, read-ducking, claim-turn, say-through-ha, poll-go2rtc-busy, watch-go2rtc-busy | which speaker, who has it, claiming and giving it back, asking Home Assistant to speak |
 | `nodes/line/` | go2rtc-signal, talk-line | the WebRTC connection to go2rtc (send, or send and receive for a call) |
-| `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track, play-incoming | sound: the microphone, a TTS clip turned into a track, and playing the camera's sound during a call |
+| `nodes/audio/` | open-mic, fetch-tts-clip, clip-to-track, play-incoming, hear-camera, mic-level, detect-speech, duck-while-speaking | sound: the microphone, a TTS clip turned into a track, playing the camera's sound during a call, and ducking it while you speak |
 | `nodes/session/` | take-turn, session-state, voice-session, phrase-session, say-session | the steps of a talk or a phrase, with clean-up on every path |
 | `nodes/view/` | pick-talk-view, pick-phrase-view, describe-busy, describe-error, pick-color | what the tile says and what colour it is |
 | `nodes/render/` | render-tile, styles | drawing the tile |

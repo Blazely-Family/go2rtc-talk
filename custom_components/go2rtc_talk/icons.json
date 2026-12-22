@@ -6,6 +6,14 @@
     "sensor": {
       "talking_from": { "default": "mdi:account-voice" },
       "talk_type": { "default": "mdi:account-voice", "state": { "phrase": "mdi:message-processing" } }
+    },
+    "switch": {
+      "duck": { "default": "mdi:volume-low" }
+    },
+    "number": {
+      "duck_hold": { "default": "mdi:timer-sand" },
+      "duck_level": { "default": "mdi:volume-low" },
+      "duck_trigger": { "default": "mdi:microphone-settings" }
     }
   },
   "services": {

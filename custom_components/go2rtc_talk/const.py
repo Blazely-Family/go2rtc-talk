@@ -35,3 +35,14 @@ ATTR_LANGUAGE = "language"
 ATTR_OPTIONS = "options"
 
 WS_SPEAKER_INFO = f"{DOMAIN}/speaker"
+
+# Ducking: while someone talks, the Talk card turns the camera's sound down on their screen, for
+# cameras that send the talker's own voice back (no echo cancelling of their own). These are the
+# speaker's setting entities and their starting values; the card reads them live.
+KEY_DUCK = "duck"  # switch: duck this speaker's camera sound while you talk
+KEY_DUCK_HOLD = "duck_hold"  # number, ms: how long to stay down after you stop speaking
+KEY_DUCK_LEVEL = "duck_level"  # number, %: the camera's volume while ducked
+KEY_DUCK_TRIGGER = "duck_trigger"  # number, dB: how loud your mic must be to count as speaking
+DUCK_HOLD_MS = 600
+DUCK_LEVEL_PCT = 10
+DUCK_TRIGGER_DB = -40

@@ -4,9 +4,12 @@ from types import MappingProxyType
 
 import pytest
 from homeassistant.config_entries import ConfigSubentryData
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import ServiceValidationError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_restore_cache_with_extra_data,
+)
 
 from custom_components.go2rtc_talk.const import (
     CONF_BROWSER_URL,
@@ -154,3 +157,40 @@ async def test_websocket_says_when_text_can_go_through_home_assistant(hass: Home
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": "go2rtc_talk/speaker", "entity_id": TALKING})
     assert (await client.receive_json())["result"]["say"] is True
+
+
+DUCK = "switch.front_speaker_duck_camera_sound"
+DUCK_HOLD = "number.front_speaker_duck_hold"
+DUCK_LEVEL = "number.front_speaker_duck_level"
+DUCK_TRIGGER = "number.front_speaker_duck_trigger"
+
+
+async def test_ducking_settings_start_off_with_defaults_and_can_change(hass: HomeAssistant, speaker_entry):
+    assert hass.states.get(DUCK).state == "off"
+    assert float(hass.states.get(DUCK_HOLD).state) == 600
+    assert float(hass.states.get(DUCK_LEVEL).state) == 10
+    assert float(hass.states.get(DUCK_TRIGGER).state) == -40
+
+    await hass.services.async_call("switch", "turn_on", target={"entity_id": DUCK}, blocking=True)
+    await hass.services.async_call(
+        "number", "set_value", {"value": 900}, target={"entity_id": DUCK_HOLD}, blocking=True
+    )
+    assert hass.states.get(DUCK).state == "on"
+    assert float(hass.states.get(DUCK_HOLD).state) == 900
+
+
+async def test_ducking_settings_survive_a_restart(hass: HomeAssistant):
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (State(DUCK, "on"), {}),
+            (
+                State(DUCK_HOLD, "1200"),
+                {"native_value": 1200, "native_unit_of_measurement": "ms", "native_min_value": 0, "native_max_value": 3000, "native_step": 50},
+            )
+        ],
+    )
+    await _set_up(hass, {CONF_STREAM: "front_speaker_talk"})
+    assert hass.states.get(DUCK).state == "on"
+    assert float(hass.states.get(DUCK_HOLD).state) == 1200
+    assert float(hass.states.get(DUCK_LEVEL).state) == 10

@@ -3,8 +3,10 @@
  * stops it when the call ends. Only the screen in the call plays it, so a camera card on the same
  * page can stay muted.
  * In:  host element to hold the hidden <audio> (the card's shadow root), MediaStream
- * Out: stop() — silences and removes the player
+ * Out: { setVolume(0..1) (used for ducking), stop() — silences and removes the player }
  * The play() call follows the tap that started the call, so browsers allow sound.
+ * Some browsers (Safari on iPhone and iPad) don't let a page set a player's volume; there any
+ * volume below full mutes the camera instead.
  */
 export function playIncoming(host, stream) {
   const audio = document.createElement("audio");
@@ -13,9 +15,16 @@ export function playIncoming(host, stream) {
   audio.srcObject = stream;
   host.appendChild(audio);
   audio.play().catch((err) => console.warn("[go2rtc-talk] incoming sound blocked:", err?.name || err));
-  return () => {
-    audio.pause();
-    audio.srcObject = null;
-    audio.remove();
+  return {
+    setVolume(volume) {
+      const wanted = Math.min(1, Math.max(0, volume));
+      audio.volume = wanted;
+      audio.muted = wanted < 1 && Math.abs(audio.volume - wanted) > 0.01;
+    },
+    stop() {
+      audio.pause();
+      audio.srcObject = null;
+      audio.remove();
+    },
   };
 }

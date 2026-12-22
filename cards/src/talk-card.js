@@ -1,7 +1,8 @@
 /**
  * talk-card: <go2rtc-talk-card>, the live Talk button. Tap to talk (two-way) or hold to talk,
  * from this panel's microphone to the camera's speaker. By default a talk is a call: the camera's
- * sound comes back on the same line and plays on this screen only, for as long as the talk lasts.
+ * sound comes back on the same line and plays on this screen only, for as long as the talk lasts,
+ * turned down while you speak when the speaker's Duck camera sound switch is on (hear-camera).
  * Everything shared with the Phrase card is in speaker-tile-card.js; this file only wires the voice
  * session and the clock on the tile.
  */
@@ -10,7 +11,8 @@ import { readTalkConfig } from "./nodes/config/read-talk-config.js";
 import { TALK_FORM } from "./nodes/config/editor-schemas.js";
 import { createVoiceSession } from "./nodes/session/voice-session.js";
 import { openMic } from "./nodes/audio/open-mic.js";
-import { playIncoming } from "./nodes/audio/play-incoming.js";
+import { hearCamera } from "./nodes/audio/hear-camera.js";
+import { readDucking } from "./nodes/speaker/read-ducking.js";
 import { pickTalkView } from "./nodes/view/pick-talk-view.js";
 
 const TICK_MS = 1000;
@@ -25,7 +27,12 @@ export class Go2rtcTalkCard extends SpeakerTileCard {
     return createVoiceSession({
       startTurn: () => this.startTurn("voice", { listen: this.config.listen }),
       openMic: () => openMic({ noiseSuppression: this.config.noiseSuppression }),
-      listen: (stream) => playIncoming(this.shadowRoot, stream),
+      listen: (stream, micTrack) => hearCamera({
+        host: this.shadowRoot,
+        stream,
+        micTrack,
+        settings: () => readDucking(this._hass, this._speaker),
+      }),
       maxMs: this.config.maxMs,
       onChange: (snapshot) => { this._tick(snapshot.state === "live"); this.sessionChanged(); },
     });

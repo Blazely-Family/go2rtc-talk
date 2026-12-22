@@ -85,6 +85,14 @@
         "name": "Talk type",
         "state": { "voice": "Voice", "phrase": "Phrase" }
       }
+    },
+    "switch": {
+      "duck": { "name": "Duck camera sound" }
+    },
+    "number": {
+      "duck_hold": { "name": "Duck hold" },
+      "duck_level": { "name": "Duck level" },
+      "duck_trigger": { "name": "Duck trigger" }
     }
   },
   "exceptions": {

@@ -10,7 +10,7 @@ import { Go2rtcTalkCard } from "./talk-card.js";
 import { Go2rtcPhraseCard } from "./phrase-card.js";
 import { Go2rtcReplyCard } from "./reply-card.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 const CARDS = [
   { type: "go2rtc-talk-card", element: Go2rtcTalkCard, name: "go2rtc Talk", description: "Talk to a camera's speaker through go2rtc." },
