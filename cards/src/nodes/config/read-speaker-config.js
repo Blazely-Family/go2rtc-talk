@@ -1,5 +1,5 @@
 /**
- * read-speaker-config: the speaker part of a card's settings, shared by both cards.
+ * read-speaker-config: the speaker part of a card's settings, shared by all the cards.
  * Either `entity` (the speaker's Talking entity from the go2rtc Talk integration) or `url` + `stream`
  * (go2rtc directly, no integration). Throws a readable error when neither is given, which Home
  * Assistant shows in place of the card.

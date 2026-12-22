@@ -1,5 +1,5 @@
 /**
- * speaker-tile-card: what both cards have in common, as a base class. It
+ * speaker-tile-card: what all the cards have in common, as a base class. It
  *   - reads the speaker settings and finds the speaker (resolve-speaker) once Home Assistant is ready,
  *   - follows who has the camera's speaker (read-speaker-state, or watch-go2rtc-busy without the
  *     integration),
@@ -9,6 +9,9 @@
  *   readConfig(raw) -> config        createSession(speaker) -> session (get/stop/dispose + its own verbs)
  *   pickView(state) -> view          pressHandlers() -> { mode, onToggle, onStart, onStop }
  *   sessionBusy() -> bool (true while this card is using the speaker)
+ * Cards that speak text (Phrase, Reply) build their session with createSpokenSession(), which
+ * picks the route: through Home Assistant when the speaker allows it (say-session), otherwise
+ * over this screen's own line to go2rtc (phrase-session).
  */
 import { resolveSpeaker } from "./nodes/speaker/resolve-speaker.js";
 import { readSpeakerState } from "./nodes/speaker/read-speaker-state.js";
@@ -16,6 +19,11 @@ import { watchGo2rtcBusy } from "./nodes/speaker/watch-go2rtc-busy.js";
 import { claimTurn, releaseTurn } from "./nodes/speaker/claim-turn.js";
 import { openTalkLine } from "./nodes/line/talk-line.js";
 import { takeTurn } from "./nodes/session/take-turn.js";
+import { createPhraseSession } from "./nodes/session/phrase-session.js";
+import { createSaySession } from "./nodes/session/say-session.js";
+import { sayThroughHa } from "./nodes/speaker/say-through-ha.js";
+import { fetchTtsClip } from "./nodes/audio/fetch-tts-clip.js";
+import { clipToTrack } from "./nodes/audio/clip-to-track.js";
 import { createTile, updateTile } from "./nodes/render/render-tile.js";
 import { attachPress } from "./nodes/input/press-control.js";
 import { loadHaElements } from "./nodes/ha/load-ha-elements.js";
@@ -74,11 +82,27 @@ export class SpeakerTileCard extends HTMLElement {
    *  listen: also bring the camera's sound back on the same line (a call). */
   startTurn(kind, { listen = false } = {}) {
     const speaker = this._speaker;
-    const who = { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel", kind };
+    const who = { ...this._who(), kind };
     return takeTurn({
       claim: () => claimTurn(this._hass, speaker, who),
       release: () => releaseTurn(this._hass, speaker, who),
       openLine: () => openTalkLine({ wsUrl: speaker.wsUrl, iceServers: speaker.iceServers, listen }),
+    });
+  }
+
+  /** A session that speaks text. phrase() -> { engine, message, language?, options? } is read at
+   *  each press (the Reply card's text changes every time); afterSpoken runs once it has played. */
+  createSpokenSession({ phrase, afterSpoken }) {
+    const speaker = this._speaker;
+    const onChange = () => this.sessionChanged();
+    if (speaker.canSay) {
+      return createSaySession({ say: () => sayThroughHa(this._hass, speaker, this._who(), phrase()), onChange, afterSpoken });
+    }
+    return createPhraseSession({
+      startTurn: () => this.startTurn("phrase"),
+      loadClip: async () => clipToTrack(await fetchTtsClip(this._hass, phrase())),
+      onChange,
+      afterSpoken,
     });
   }
 
@@ -92,6 +116,10 @@ export class SpeakerTileCard extends HTMLElement {
   get config() { return this._config; }
 
   // ---- internals -------------------------------------------------------------------------
+  _who() {
+    return { clientId: this._clientId, from: this._config.from || this._hass?.user?.name || "A panel" };
+  }
+
   async _resolveSpeaker() {
     if (!this._hass || !this._config) return;
     this._resolving = true;

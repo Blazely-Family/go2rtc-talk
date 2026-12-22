@@ -12,6 +12,7 @@ const WORDS = {
   lost: "Connection lost",
   "tts failed": "Couldn't make the speech",
   "playback failed": "Couldn't play the speech",
+  "say failed": "Couldn't play the speech",
 };
 
 export function describeError(reason) {

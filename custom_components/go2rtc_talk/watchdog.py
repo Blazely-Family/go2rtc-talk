@@ -23,10 +23,13 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def decide(turn: Turn, talkers: int | None, now: float) -> str:
-    """'keep' or 'free'. go2rtc not answering (None) never frees a turn early."""
+    """'keep' or 'free'. go2rtc not answering (None) never frees a turn early, and neither does
+    a turn Home Assistant is playing itself (it never shows in go2rtc; say.py always gives it back)."""
     age = now - turn.since
     if age > MAX_TURN_S:
         return "free"
+    if turn.in_home_assistant:
+        return "keep"
     if talkers == 0 and age > CONNECT_GRACE_S:
         return "free"
     return "keep"

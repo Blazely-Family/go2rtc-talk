@@ -1,8 +1,8 @@
 /**
- * editor-schemas: the visual editor forms for both cards, in Home Assistant's own form format
+ * editor-schemas: the visual editor forms for the cards, in Home Assistant's own form format
  * (returned from getConfigForm, so HA draws the editor; no editor code of our own).
  * In:  nothing
- * Out: TALK_FORM, PHRASE_FORM  ({ schema, computeLabel })
+ * Out: TALK_FORM, PHRASE_FORM, REPLY_FORM  ({ schema, computeLabel })
  */
 const SPEAKER_FIELDS = [
   { name: "entity", selector: { entity: { filter: { integration: "go2rtc_talk", domain: "binary_sensor" } } } },
@@ -39,6 +39,10 @@ const LABELS = {
   language: "Language (optional)",
   label: "Second line",
   after_action: "Then do",
+  title: "Pop-up heading",
+  placeholder: "Hint in the empty box",
+  send_label: "Send button",
+  max_length: "Longest message (characters)",
 };
 
 const computeLabel = (field) => LABELS[field.name] || field.name;
@@ -75,6 +79,28 @@ export const PHRASE_FORM = {
     ...LOOK_FIELDS,
     { name: "label", selector: { text: {} } },
     { name: "after_action", selector: { ui_action: {} } },
+  ],
+  computeLabel,
+};
+
+export const REPLY_FORM = {
+  schema: [
+    ...SPEAKER_FIELDS,
+    { name: "tts_engine", required: true, selector: { entity: { filter: { domain: "tts" } } } },
+    { name: "language", selector: { text: {} } },
+    ...LOOK_FIELDS,
+    { name: "label", selector: { text: {} } },
+    {
+      name: "",
+      type: "expandable",
+      title: "Pop-up",
+      schema: [
+        { name: "title", selector: { text: {} } },
+        { name: "placeholder", selector: { text: {} } },
+        { name: "send_label", selector: { text: {} } },
+        { name: "max_length", selector: { number: { min: 10, max: 1000, step: 10, mode: "box" } } },
+      ],
+    },
   ],
   computeLabel,
 };

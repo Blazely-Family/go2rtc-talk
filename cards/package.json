@@ -1,6 +1,6 @@
 {
   "name": "go2rtc-talk-cards",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Home Assistant dashboard cards: talk, or speak a TTS phrase, to a camera's speaker through go2rtc",
   "license": "MIT",

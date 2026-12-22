@@ -49,3 +49,10 @@ def test_watchdog_frees_a_gone_holder_but_not_while_connecting_or_when_go2rtc_is
     assert decide(held, 1, CONNECT_GRACE_S + 1) == "keep"
     assert decide(held, None, CONNECT_GRACE_S + 1) == "keep"
     assert decide(held, 1, MAX_TURN_S + 1) == "free"
+
+
+def test_watchdog_leaves_a_turn_home_assistant_is_playing():
+    turn = SpeakerTurn()
+    held = turn.claim("a", "Kitchen", "phrase", 0, in_home_assistant=True)
+    assert decide(held, 0, CONNECT_GRACE_S + 60) == "keep"
+    assert decide(held, 0, MAX_TURN_S + 1) == "free"

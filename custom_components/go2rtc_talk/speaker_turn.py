@@ -1,6 +1,6 @@
 """speaker_turn: who holds one speaker. Pure state, no Home Assistant calls.
 
-In:  claim(client_id, holder, kind, now) / release(client_id) / clear() / listeners
+In:  claim(client_id, holder, kind, now, in_home_assistant=False) / release(client_id) / clear() / listeners
 Out: the current Turn (or None); claim raises SpeakerBusy when someone else holds it.
 Every change tells the listeners (the speaker's entities and its watchdog) once.
 """
@@ -19,6 +19,9 @@ class Turn:
     holder: str
     kind: str
     since: float
+    # True while Home Assistant itself is playing to the speaker (the say action), so go2rtc
+    # shows no talker and the watchdog must not take that as the holder having gone.
+    in_home_assistant: bool = False
 
 
 class SpeakerBusy(Exception):
@@ -40,12 +43,14 @@ class SpeakerTurn:
         self._listeners.append(callback)
         return lambda: self._listeners.remove(callback)
 
-    def claim(self, client_id: str, holder: str, kind: str, now: float) -> Turn:
+    def claim(self, client_id: str, holder: str, kind: str, now: float, in_home_assistant: bool = False) -> Turn:
         current = self.turn
         if current and current.client_id != client_id:
             raise SpeakerBusy(current)
         since = current.since if current else now
-        self.turn = Turn(client_id=client_id, holder=holder, kind=kind, since=since)
+        self.turn = Turn(
+            client_id=client_id, holder=holder, kind=kind, since=since, in_home_assistant=in_home_assistant
+        )
         if self.turn != current:
             self._changed()
         return self.turn

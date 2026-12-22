@@ -1,5 +1,5 @@
 /**
- * styles: all CSS for both cards. The tile copies Home Assistant's tile card (same theme
+ * styles: all CSS for the tiles. The tile copies Home Assistant's tile card (same theme
  * variables for padding, fonts and colours) so it sits naturally next to tile and Mushroom cards.
  * In:  nothing
  * Out: STYLES (string)
